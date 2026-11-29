@@ -4,7 +4,9 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-11-03 — **Agent paketleri** (server ve panel): süper admin agent paketlerini panelden
+**Son güncelleme:** 2026-11-29 — Server ve agent Go 1.27.4'e geçti (`net/http` açığı GO-2026-6859, govulncheck
+CI'ı düşürüyordu).
+Önceki: 2026-11-03 — **Agent paketleri** (server ve panel): süper admin agent paketlerini panelden
 yüklüyor, makineler `https://<server>:8443/agent/download/<sürüm>/<dosya>` adresinden giriş yapmadan indiriyor; indirmeler
 IP adresiyle kaydediliyor, indirme panelden açılıp kapanıyor. Sürüm ve mimari yüklemeden önce dosya başına seçiliyor (addan
 okunabiliyorsa dolu), biçim içerikten anlaşılıyor, paket release adıyla sunuluyor. Migration `000010`, `AGENT_PACKAGES_DIR`,
