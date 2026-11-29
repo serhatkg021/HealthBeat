@@ -4,7 +4,10 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-11-29 — Agent **1.1.1** sürümü hazırlandı (`agent/CHANGELOG.md`): Türkçe locale'de düz token
+**Son güncelleme:** 2026-11-29 — Server + panel **2.3.0** sürümü hazırlandı (`server/CHANGELOG.md`: öne çıkanlar ve
+"Güncellemeden önce" notları): agent paketleri, Go 1.27.4; migration `000010`, yeni compose. Birleşince `main`'den önce
+`agent/v1.1.1`, sonra `server/v2.3.0` etiketi atılacak.
+Önceki: 2026-11-29 — Agent **1.1.1** sürümü hazırlandı (`agent/CHANGELOG.md`): Türkçe locale'de düz token
 uyarısı ve Go 1.27.4 (iki standart kütüphane güvenlik açığı). Birleşince `main`'den `agent/v1.1.1` etiketi atılacak.
 Önceki: 2026-11-29 — Server ve agent Go 1.27.4'e geçti (`net/http` açığı GO-2026-6859, govulncheck
 CI'ı düşürüyordu).
@@ -97,7 +100,7 @@ kartlarının yerini gerçek veri aldı. Migration `000007`. Bunlar "Yayınlanma
 
 ## Durum
 
-Sürümler: **server + panel 2.2.0**, **agent 1.1.1** (ayrı hatlar; ikisi de ingest **protokol 4**'ü konuşur). Protokol 4 eski agent'lar ve server 2.0.0 ile uyumlu (`docs/COMPATIBILITY.md` §4). Monitoring, alert, bildirim kuralları, organizasyon ağacı, panel: tamam.
+Sürümler: **server + panel 2.3.0**, **agent 1.1.1** (ayrı hatlar; ikisi de ingest **protokol 4**'ü konuşur). Protokol 4 eski agent'lar ve server 2.0.0 ile uyumlu (`docs/COMPATIBILITY.md` §4). Monitoring, alert, bildirim kuralları, organizasyon ağacı, panel: tamam.
 Geliştirme sürecinden gelen tarih temizlendi: tek baseline migration, `client` → `agent`/`host` adlandırması, panel `server/panel/` altında.
 
 ## Ortam ve nasıl çalıştırılır

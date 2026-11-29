@@ -10,6 +10,25 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ## [Yayınlanmamış]
 
+## [2.3.0] - 2026-11-29
+
+Agent paketlerinin server'dan dağıtıldığı sürüm; Go standart kütüphanesindeki iki güvenlik açığı da kapandı. Migration
+`000010` (eklemeli). Agent'lar (1.0.0, 1.1.x) olduğu gibi çalışır.
+
+### Öne çıkanlar
+- Agent paketleri: süper admin paketleri panelden yükler, makineler onları agent'ların bağlandığı API adresinden giriş
+  yapmadan indirir. İndirmeler IP adresiyle kaydedilir; indirme panelden açılıp kapanır.
+- Go 1.27.4: `crypto/x509` ve `net/http` açıkları kapandı.
+
+### Güncellemeden önce
+- **Yedek al.** Migration `000010` açılışta kendiliğinden uygulanır (iki yeni tablo, bir izin, bir ayar sütunu); geri
+  dönüş yedekten olur.
+- Agent paketleri için **yeni `docker-compose.yml`** gerekir (`agent-packages` dizini ve `AGENT_PACKAGES_DIR`): kurulum
+  paketinden ya da `git checkout server/v2.3.0` ile gelir. Eski compose ile server açılır, yalnızca paket yükleme kapalı
+  kalır.
+- `agent-packages` dizininin sahipliğini `init` ayarlar (`HB_VOLUMES_DIR` ile de, adlandırılmış volume ile de); elle bir
+  şey yapmak gerekmez.
+
 ### Eklendi
 - Agent paketleri: süper admin agent paketlerini (`.deb`, `.rpm`, `.tar.gz`) panelden server'a yükler, makineler onları
   API adresinden giriş yapmadan indirir: `https://<server>:8443/agent/download/<sürüm>/<dosya>`. Sürüm ve mimari yüklerken
