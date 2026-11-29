@@ -27,6 +27,7 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ### İç değişiklikler (davranış değişmedi)
 - CI ve yerel lint staticcheck v0.8.2 ve govulncheck v1.9.0'a geçti; staticcheck'in geçici Go 1.27.1 ayarı kaldırıldı.
+- Bağımlılıklar güncellendi — `pgx` 5.13.0, `x/crypto` 0.59.0 (`puddle` 2.2.3, `x/sync` 0.25.0, `x/text` 0.44.0).
 - Panel: bağımlılıklar güncellendi — `lucide-react` 1.65, `react`/`react-dom` 19.3.1, `react-router-dom` 7.18.5,
   `oxlint` 1.90, `vite` 8.3.5.
 
