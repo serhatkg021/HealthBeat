@@ -12,7 +12,7 @@ import (
 
 // Version agent sürümüdür (SemVer). Elle artırılır; derleme sırasında
 // -ldflags "-X healthbeat-agent/internal/version.Version=1.0.1" ile de ezilebilir.
-var Version = "1.1.0"
+var Version = "1.1.1"
 
 // Protocol, agent'ın konuştuğu ingest protokolünün sürümüdür: "hangi alan kümesini gönderiyorum".
 // Uyumluluk kararları sürüm metnine değil buna bakar. Yeni bir alan kümesi eklendiğinde artırılır.
@@ -35,7 +35,7 @@ const (
 	HeaderLatestAgent   = "X-HealthBeat-Latest-Agent"
 )
 
-// UserAgent push isteklerinde kullanılır: healthbeat-agent/1.1.0
+// UserAgent push isteklerinde kullanılır: healthbeat-agent/1.1.1
 func UserAgent() string { return "healthbeat-agent/" + Version }
 
 // Commit, derleme sırasında gömülen VCS revizyonunun kısaltmasını döndürür (yoksa "").

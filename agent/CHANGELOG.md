@@ -9,6 +9,10 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ## [Yayınlanmamış]
 
+## [1.1.1] - 2026-11-29
+
+Düzeltme sürümü: yeni özellik yok, protokol 4 aynı; server uyumluluğu 1.1.0 ile aynıdır.
+
 ### Düzeltildi
 - Paket yükseltmesi (deb/rpm) Türkçe locale'de (`tr_TR.UTF-8`) `agent.json`'daki düz token'ı algılamıyor ve
   `healthbeat-agent-setup encrypt` uyarısını basmıyordu (`[a-z]` aralığı bu locale'de `i`'yi kapsamaz). Kurulum betiği
