@@ -21,8 +21,9 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   adından okunabiliyorsa dolu), sürüme göre liste, indirme adresi ve SHA256, son indirmeler, silme.
 
 ### Düzeltildi
-- Server Go 1.27.3 ile derleniyor: Go 1.27.2 standart kütüphanesindeki `crypto/x509` güvenlik açığı (GO-2026-6809,
-  ele geçirilmiş ara sertifikalara güvenilmesi) kapandı.
+- Server Go 1.27.4 ile derleniyor: Go standart kütüphanesindeki iki güvenlik açığı kapandı — `crypto/x509`
+  (GO-2026-6809, ele geçirilmiş ara sertifikalara güvenilmesi) ve `net/http` (GO-2026-6859, istek gövdesi sınırı
+  aşıldığında HTTP/1 sunucusunun çökebilmesi).
 
 ### İç değişiklikler (davranış değişmedi)
 - CI ve yerel lint staticcheck v0.8.2 ve govulncheck v1.9.0'a geçti; staticcheck'in geçici Go 1.27.1 ayarı kaldırıldı.
