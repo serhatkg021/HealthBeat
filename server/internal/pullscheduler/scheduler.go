@@ -169,7 +169,7 @@ func (s *Scheduler) pollOne(ctx context.Context, c store.PullHostInfo) {
 
 	url, err := model.PullURL(c.IP, c.PullPort, c.PullEndpoint)
 	if err != nil {
-		slog.ErrorContext(ctx, "pull scheduler: host has an unusable pull address; fix it in the panel", "host_id", c.ID.String(), "err", err)
+		slog.ErrorContext(ctx, "pull scheduler: host has an unusable pull address and is not polled; delete it and add it again with a valid IP and an endpoint that starts with /", "host_id", c.ID.String(), "err", err)
 		return
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)

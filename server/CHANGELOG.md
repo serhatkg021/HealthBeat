@@ -13,7 +13,6 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 ### Eklendi
 - Hesap başına başarısız giriş sınırı: aynı e-postaya farklı adreslerden yapılan denemeler de yavaşlatılır (30 denemeden
   sonra 30 saniyede bir). Hesaba son 30 günde girilmiş ağlar etkilenmez. Panel: Sistem Araçları → Cache Durumu'nda görünür.
-
 - Panel: pull agent sertifikaları doğrulanmıyorsa (`PULL_CA_CERT_FILE` boş) sunucu eklerken ve pull sunucusunun bağlantı
   ayarlarında uyarı gösterilir.
 - API yanıtlarında `X-Content-Type-Options` ve `Strict-Transport-Security` başlıkları.
@@ -27,7 +26,8 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - Pull sunucusunun endpoint'i `/` ile başlamalı ve IP'si link-local ya da multicast olmamalı. **Güncellemeden önce:** `/`
   ile başlamayan bir endpoint kaydı artık sorgulanmaz (server loguna yazılır); sunucuyu doğru endpoint'le yeniden ekle.
   Agent'ın yönlendirme yanıtı izlenmez.
-- Bir rapordan en çok 1000 container ve 256 disk işlenir; fazlası loglanıp atılır, rapor reddedilmez.
+- Bir rapordan en çok 1000 container ve 256 disk işlenir; fazlası loglanıp atılır, rapor reddedilmez. İzlenen
+  diskler (seçilen ya da kendi eşiği olan) önce tutulur.
 - Sunucu adı en çok 200 karakter, rapor aralığı en çok 86400 saniye (1 gün) olabilir.
 - IPv6'da IP başına sınırlar /64 ağı başına sayılır. Denetim kaydı tam adresi yazmaya devam eder.
 

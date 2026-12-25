@@ -69,7 +69,7 @@ func New(metrics *store.Metrics, hosts *store.Hosts, engine *alertengine.Engine)
 // CPU/RAM/disk'i kaybettirmemeli.
 func (s *Service) Record(ctx context.Context, r Report) error {
 	p := r.Payload
-	if containers, disks := p.LimitLists(); containers > 0 || disks > 0 {
+	if containers, disks := p.LimitLists(func() []string { return s.engine.WatchedMounts(ctx, r.HostID, r.OrgID) }); containers > 0 || disks > 0 {
 		slog.WarnContext(ctx, "ingest: report lists are too long; the rest is ignored", "host_id", r.HostID.String(), "source", r.Source,
 			"dropped_containers", containers, "dropped_disks", disks)
 	}
