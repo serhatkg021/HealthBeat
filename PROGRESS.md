@@ -4,7 +4,10 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-11-29 — Server + panel **2.3.0** sürümü hazırlandı (`server/CHANGELOG.md`: öne çıkanlar ve
+**Son güncelleme:** 2026-12-25 — Server ve agent Go 1.27.5'e geçti (standart kütüphane açıkları); panelde `vite` ve
+`es-toolkit` güncellendi; imajların son aşaması `apk upgrade` çalıştırıyor ve sürüm derlemesinde önbellekten gelmiyor
+(`release.yml`; bu adım ilk server sürümünde görülecek).
+Önceki: 2026-11-29 — Server + panel **2.3.0** sürümü hazırlandı (`server/CHANGELOG.md`: öne çıkanlar ve
 "Güncellemeden önce" notları): agent paketleri, Go 1.27.4; migration `000010`, yeni compose. Birleşince `main`'den önce
 `agent/v1.1.1`, sonra `server/v2.3.0` etiketi atılacak.
 Önceki: 2026-11-29 — Agent **1.1.1** sürümü hazırlandı (`agent/CHANGELOG.md`): Türkçe locale'de düz token

@@ -13,11 +13,13 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/healthbeat-server ./cmd/server
 
-FROM alpine:3.24
+FROM alpine:3.24 AS runtime
 # ca-certificates: SMTP sunucusunun TLS sertifikasını doğrulamak için.
 # /var/log/healthbeat (LOG_FILE) ve /var/lib/healthbeat/agent-packages (AGENT_PACKAGES_DIR): yeni bir named volume ilk
 # bağlanışta dizinin sahipliğini alır; böylece 10001 olarak çalışan server içine yazabilir.
-RUN apk add --no-cache ca-certificates tzdata \
+# apk upgrade: taban imaj yayınlandıktan sonra çıkan güvenlik düzeltmelerini de alır.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 10001 healthbeat \
  && adduser -S -u 10001 -G healthbeat -H -s /sbin/nologin healthbeat \
  && install -d -o 10001 -g 10001 -m 750 /var/log/healthbeat /var/lib/healthbeat/agent-packages

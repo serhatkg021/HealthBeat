@@ -177,6 +177,10 @@ jobs:
           context: ${{ matrix.context }}
           platforms: linux/amd64,linux/arm64
           push: true
+          # Güvenlik düzeltmeleri önbellekte kalmasın: taban imajlar yeniden çekilir, son aşama (apk upgrade) her sürümde
+          # baştan kurulur.
+          pull: true
+          no-cache-filters: runtime
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.image }}

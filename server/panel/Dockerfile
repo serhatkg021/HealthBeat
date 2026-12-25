@@ -18,12 +18,14 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.31-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 # Sertifika dosyaları server'ın kullanıcısına (healthbeat, GID 10001) ait ve 640'tır (bkz.
 # deploy/certs-init/init-certs.sh); nginx'i aynı gruba ekleyip özel anahtarı dünyaya açmadan
 # okuyabilmesini sağlıyoruz. Bu adımlar için geçici olarak root, sonda yine yetkisiz kullanıcı.
 USER root
-RUN addgroup -g 10001 healthbeat && addgroup nginx healthbeat
+# apk upgrade: taban imaj yayınlandıktan sonra çıkan güvenlik düzeltmelerini de alır.
+RUN apk upgrade --no-cache \
+ && addgroup -g 10001 healthbeat && addgroup nginx healthbeat
 USER nginx
 # Yetkisiz nginx kullanıcısıyla çalışır; config.js'e yazabilmesi gerekir.
 COPY --from=build --chown=nginx:nginx /app/dist /usr/share/nginx/html
