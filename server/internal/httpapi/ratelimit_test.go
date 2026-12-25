@@ -209,3 +209,13 @@ func TestIngestFailuresAreCountedPerIPv6Network(t *testing.T) {
 		t.Fatalf("new address in the same /64: status = %d, want 429", rec.Code)
 	}
 }
+
+func TestSecurityHeadersOnEveryResponse(t *testing.T) {
+	h := newLimitedDeps().Router()
+	for _, path := range []string{"/healthz", "/api/v1/me", "/no-such-path"} { // 200, 401, 404
+		rec := do(h, "GET", path, "203.0.113.7:4000", nil, "")
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Strict-Transport-Security") == "" {
+			t.Errorf("%s (%d): headers = %v", path, rec.Code, rec.Header())
+		}
+	}
+}

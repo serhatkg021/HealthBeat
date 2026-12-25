@@ -18,7 +18,7 @@ flowchart LR
 | Agent (push / pull) | `agent/` | Go (yalnızca stdlib) |
 | Panel (dashboard, yönetim) | `server/panel/` | React, TypeScript, Vite |
 | Şema | `server/migrations/` | SQL — server binary'sine gömülü, açılışta otomatik uygulanır |
-| Dokümanlar | `docs/` | [Mimari](docs/MIMARI.md) · [Veritabanı](docs/VERITABANI.md) · [Server dağıtımı](docs/DEPLOYMENT.md) · [Sürüm dağıtım süreci](docs/DISTRIBUTION.md) · [Agent kurulumu](docs/AGENT.md) · [Sürüm uyumluluğu](docs/COMPATIBILITY.md) |
+| Dokümanlar | `docs/` | [Mimari](docs/MIMARI.md) · [Veritabanı](docs/VERITABANI.md) · [Server dağıtımı](docs/DEPLOYMENT.md) · [Sürüm dağıtım süreci](docs/DISTRIBUTION.md) · [Agent kurulumu](docs/AGENT.md) · [Sürüm uyumluluğu](docs/COMPATIBILITY.md) · [Güvenlik](SECURITY.md) |
 
 Roller: **Süper Admin**, **Organizasyon Admin**, **Operatör** (izinler `role_permissions` tablosundan). Organizasyonlar bir
 ağaçtır; alert alıcıları organizasyon/sunucu bazında bildirim kurallarıyla belirlenir.

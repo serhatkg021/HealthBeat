@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import type { Permission } from '../auth/permissions'
 import { CommandLine } from '../components/CommandLine'
 import { Modal } from '../components/Modal'
+import { PullTlsNotice } from '../components/PullTlsNotice'
 import { SecretNotice } from '../components/SecretNotice'
 import { useTab } from '../components/useTab'
 import type { Host } from '../types/api'
@@ -251,6 +252,7 @@ function ConnectionCard({ host, onChanged, onError }: { host: Host; onChanged: (
         <Plug size={16} strokeWidth={1.75} />
         Bağlantı ayarları
       </h2>
+      {host.mode === 'pull' && <PullTlsNotice />}
       <form onSubmit={handleUpdate}>
         <div className="form-row">
           <label htmlFor="edit-title">Sunucu adı</label>

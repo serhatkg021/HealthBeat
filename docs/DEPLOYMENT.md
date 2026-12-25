@@ -254,6 +254,27 @@ ya da sonuna eklediğinden** emin ol (panelin nginx'i `$remote_addr` ile ezer). 
   sorgular havuz için sıraya girer. `DB_MAX_CONNS` ile artır (PostgreSQL'in `max_connections`'ını, varsayılan `100`,
   aşmamalı).
 
+### Kapasite ve disk
+
+Disk ihtiyacını sunucu sayısı, rapor aralığı ve metrik saklama süresi (Ayarlar → Veri saklama) belirler. Bir rapor
+veritabanında yaklaşık 1,4–2,1 KB yer tutar (disk, ağ arayüzü ve container sayısına göre değişir). 30 saniyelik aralık ve
+30 günlük saklama ile yalnızca metrikler:
+
+| Sunucu | Yaklaşık disk |
+| --- | --- |
+| 10 | 1,2–1,9 GB |
+| 100 | 12–19 GB |
+| 500 | 60–93 GB |
+| 1000 | 120–185 GB |
+
+Aralığı 60 saniyeye çıkarmak ya da saklama süresini yarıya indirmek ihtiyacı yarıya düşürür. Yedekler, WAL ve büyüme için
+ayrıca pay bırak.
+
+İşlemci ve bellek genellikle sınır değildir. Server 2 CPU / 1 GB, PostgreSQL 2 CPU / 2 GB ile sınırlanmış bir denemede
+(aynı makinede, ağ gecikmesi olmadan, 30 saniyelik aralıkla) 5000 sunucunun raporları hatasız ve %99'u 50 ms'nin altında
+alındı; server en çok 272 MB bellek kullandı. Bu bir garanti değil, büyüklük fikridir: asıl kurulumda yavaş disk ve ağ
+sonucu değiştirir.
+
 ### Sağlık uçları
 
 - `GET /healthz`: süreç ayakta mı. Veritabanına bakmaz; container sağlık kontrolü (`server/Dockerfile`) bunu kullanır,
@@ -352,7 +373,8 @@ Sertifikalarını kendi CA'n imzalıyorsa, doğrulamayı kapatmana gerek yok:
   (yazım hatası doğrulamayı sessizce kapatmasın diye).
 - `PULL_CA_CERT_FILE` verilmezse pull agent sertifikaları **doğrulanmaz** (bu geriye dönük uyumlu varsayılan;
   kendinden imzalı pull kurulumları çalışmaya devam eder). Bu durumda kimlik doğrulama paylaşılan secret +
-  agent tarafındaki IP izin listesiyle yapılır ve server açılışta bunu log'a yazar.
+  agent tarafındaki IP izin listesiyle yapılır ve server açılışta bunu log'a yazar;
+  panel de pull sunucusu eklerken ve sunucunun bağlantı ayarlarında uyarır (ağa girebilen biri secret'ı ele geçirebilir).
 
 Örnek (openssl ile bir agent sertifikası):
 
@@ -450,6 +472,7 @@ olmadığından CORS'tan etkilenmez.
 - [ ] Ayarlar → Panel adresi girildi; "Şifremi unuttum" bir hesapla uçtan uca denendi
 - [ ] `.env`'de 2.0.0'da taşınan eski değişken kalmadı (açılış logunda `is no longer read` uyarısı yok)
 - [ ] Agent'lar `insecure_skip_verify: false` ile bağlanıyor (özel CA kullanıyorsan `ca_cert_file` ile)
+- [ ] Metrikler için yeterli disk ayrıldı (bölüm 2, "Kapasite ve disk")
 - [ ] Pull agent kullanılıyorsa `PULL_CA_CERT_FILE` kararı verildi (agent sertifikalarında IP SAN'ı unutma)
 
 ## 6. Docker Compose (tek komutla kurulum)

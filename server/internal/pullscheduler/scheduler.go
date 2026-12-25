@@ -86,6 +86,9 @@ func New(pool *pgxpool.Pool, engine *alertengine.Engine, box *secretbox.Box, roo
 	}
 }
 
+// VerifiesTLS, sorgulanan host'ların sertifikalarının doğrulanıp doğrulanmadığıdır.
+func (s *Scheduler) VerifiesTLS() bool { return s.verifiesTLS }
+
 func (s *Scheduler) Run(ctx context.Context) {
 	if s.verifiesTLS {
 		slog.InfoContext(ctx, "pull scheduler: verifying pull hosts' TLS certificates against PULL_CA_CERT_FILE")

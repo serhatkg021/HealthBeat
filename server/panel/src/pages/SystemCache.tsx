@@ -188,7 +188,7 @@ function PullScheduler({ pull, now }: { pull: CacheStatus['pull_scheduler']; now
         <InfoTip label="Pull zamanlayıcı">
           Pull modundaki her sunucunun en son ne zaman sorgulandığı; sıradaki sorgu bu zamana ve sunucunun aralığına göre yapılır.
         </InfoTip>
-        <StatusBadge tone={pull.verifies_tls ? 'good' : 'neutral'}>{pull.verifies_tls ? 'sertifika doğrulanıyor' : 'sertifika doğrulanmıyor'}</StatusBadge>
+        <StatusBadge tone={pull.verifies_tls ? 'good' : 'warning'}>{pull.verifies_tls ? 'sertifika doğrulanıyor' : 'sertifika doğrulanmıyor'}</StatusBadge>
       </h2>
       <table className="stack">
         <thead>

@@ -14,7 +14,14 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - Hesap başına başarısız giriş sınırı: aynı e-postaya farklı adreslerden yapılan denemeler de yavaşlatılır (30 denemeden
   sonra 30 saniyede bir). Hesaba son 30 günde girilmiş ağlar etkilenmez. Panel: Sistem Araçları → Cache Durumu'nda görünür.
 
+- Panel: pull agent sertifikaları doğrulanmıyorsa (`PULL_CA_CERT_FILE` boş) sunucu eklerken ve pull sunucusunun bağlantı
+  ayarlarında uyarı gösterilir.
+- API yanıtlarında `X-Content-Type-Options` ve `Strict-Transport-Security` başlıkları.
+- `SECURITY.md` (açık bildirme) ve `docs/DEPLOYMENT.md`'de kapasite ve disk tablosu.
+
 ### Değişti
+- `docker-compose.yml`: server ve panel container'ları ek Linux yetkileri olmadan çalışır, server'ın dosya sistemi salt
+  okunurdur (yalnızca log ve agent paketi dizinlerine yazar). Yeni compose dosyasıyla gelir; eskisi çalışmaya devam eder.
 - Yöneticinin var olan bir kullanıcıya verdiği şifre artık geçicidir: kullanıcı ilk girişte kendi şifresini seçer (yeni
   hesaplarda zaten böyleydi).
 - Pull sunucusunun endpoint'i `/` ile başlamalı ve IP'si link-local ya da multicast olmamalı. **Güncellemeden önce:** `/`
