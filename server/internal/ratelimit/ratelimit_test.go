@@ -74,27 +74,40 @@ func TestKeysAreIndependent(t *testing.T) {
 	}
 }
 
-func TestCheckDoesNotConsume(t *testing.T) {
-	l, _ := newTestLimiter(60, 1)
-
-	for i := 0; i < 5; i++ {
-		if ok, _ := l.Check("a"); !ok {
-			t.Fatalf("Check #%d denied although nothing was consumed", i+1)
+// Refund, Allow ile alınan hakkı geri verir; kapasitenin üstüne çıkmaz ve dolan kovayı bellekte tutmaz.
+func TestRefundGivesTheTokenBack(t *testing.T) {
+	l, _ := newTestLimiter(60, 2)
+	for i := range 10 {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Fatalf("attempt %d denied although every earlier one was refunded", i+1)
 		}
+		l.Refund("a")
 	}
-	if ok, _ := l.Allow("a"); !ok {
-		t.Fatal("Allow denied after Check calls")
+	if len(l.buckets) != 0 {
+		t.Fatalf("%d full bucket(s) kept in memory", len(l.buckets))
 	}
-	if ok, _ := l.Check("a"); ok {
-		t.Fatal("Check allowed on an exhausted bucket")
+
+	l.Allow("a")
+	l.Refund("a")
+	l.Refund("a")
+	l.Refund("unknown")
+	l.Allow("a")
+	l.Allow("a")
+	if ok, _ := l.Allow("a"); ok {
+		t.Fatal("refunds raised the budget above the burst")
 	}
 }
 
-func TestCheckDoesNotCreateBuckets(t *testing.T) {
+func TestResetClearsOneKey(t *testing.T) {
 	l, _ := newTestLimiter(60, 1)
-	l.Check("never-charged")
-	if len(l.buckets) != 0 {
-		t.Fatalf("Check allocated %d bucket(s); scanners could grow memory unbounded", len(l.buckets))
+	l.Allow("a")
+	l.Allow("b")
+	l.Reset("a")
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("key still throttled after Reset")
+	}
+	if ok, _ := l.Allow("b"); ok {
+		t.Fatal("Reset affected another key")
 	}
 }
 
@@ -171,7 +184,7 @@ func TestSetRateConcurrentWithAllow(t *testing.T) {
 	}()
 	for range 200 {
 		l.Allow("a")
-		l.Check("b")
+		l.Refund("b")
 	}
 	<-done
 }

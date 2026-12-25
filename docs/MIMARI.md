@@ -134,19 +134,46 @@ yansır. Kapsam kuralları panelde ayrıca uygulanır (ör. genel eşikleri yaln
 - E-posta + şifre; şifreler bcrypt ile hash'lenir; en az 12 karakter, en çok 72 bayt.
 - Kısa ömürlü access token + döndürülen refresh token (aile bazlı iptal; yeniden kullanım tüm aileyi kapatır).
 - Yönetici tarafından oluşturulan hesap ilk girişte şifresini değiştirmek zorundadır.
-- E-posta ile şifre sıfırlama (tek kullanımlık, kısa ömürlü, yalnızca özet saklanır).
+- **Token yalnızca kimliği taşır, yetkiyi değil:** hesabın varlığı, rolü ve "şifresini değiştirmeli" durumu her istekte
+  veritabanından okunur. Rolü düşürülen ya da silinen kullanıcı, access token'ının süresi dolmadan yetkisini kaybeder.
+- Yöneticinin bir kullanıcı için belirlediği şifre (yeni hesapta da sonradan da) geçicidir; kullanıcı kendi şifresini
+  seçmeden başka bir şey yapamaz.
+- E-posta ile şifre sıfırlama (tek kullanımlık, kısa ömürlü, yalnızca özet saklanır). Şifre ya da e-posta değişince
+  bekleyen bağlantı aynı işlemde geçersiz olur.
+- Başarısız girişler hem kaynak ağ hem hesap başına sınırlıdır (ayrıntı ve sayılar: `docs/DEPLOYMENT.md`, "Hız sınırları
+  ve istemci IP'si").
 - HTTPS zorunludur: panel ve API, aynı domain için aynı sertifikayı (kendinden imzalı ya da operatörün sağladığı;
   bkz. `docs/DEPLOYMENT.md`) kendi başlarına sunar — düz HTTP hiçbir zaman servis edilmez.
 - Rol bazlı erişim her uçta uygulanır (bölüm 4).
 - **Audit log:** kritik işlemler (sunucu/organizasyon/kullanıcı/eşik/kişi/bildirim kuralı değişiklikleri, girişler) kim, ne
   zaman, hangi IP'den olduğuyla kaydedilir.
 
+Panelden gelen her istek şu denetimlerden sırayla geçer:
+
+```mermaid
+flowchart TD
+    R[İstek + access token] --> T{Token geçerli mi?}
+    T -- hayır --> E401[401]
+    T -- evet --> U{Kullanıcı veritabanında<br/>duruyor mu?}
+    U -- hayır --> E401
+    U -- evet --> P{Şifresini<br/>değiştirmesi mi gerekiyor?}
+    P -- evet --> E403a[403<br/>yalnızca şifre değiştirme açık]
+    P -- hayır --> I{Güncel rolünün<br/>bu işleme izni var mı?}
+    I -- hayır --> E403[403]
+    I -- evet --> K{Organizasyon / sunucu<br/>kapsamında mı?}
+    K -- hayır --> E403
+    K -- evet --> OK[İşlem yapılır]
+```
+
 ### Agent auth (push/pull) — panel auth'undan tamamen ayrıdır
 
 - **Push:** sunucu eklenirken bir API token üretilir (yalnızca özeti saklanır); agent her istekte `X-Host-ID` ve
-  `Authorization: Bearer <token>` gönderir. Server tarafında hız sınırı uygulanır.
+  `Authorization: Bearer <token>` gönderir. Doğrulanan sunucunun rapor hızı sınırlıdır; hatalı kimlik denemeleri ayrıca
+  kaynak ağ başına sınırlanır ve aynı adresteki sağlam agent'ları etkilemez.
 - **Pull:** agent'ın yerel API'si yalnızca izin verilen server IP'lerinden gelen istekleri kabul eder; TLS zorunludur (özel CA
-  desteklenir); server istekleri paylaşılan bir secret ile doğrulanır (secret veritabanında şifreli saklanır).
+  desteklenir); server istekleri paylaşılan bir secret ile doğrulanır (secret veritabanında şifreli saklanır). Server
+  yalnızca sunucunun kayıtlı IP'sine bağlanır: endpoint `/` ile başlayan bir yoldur, yönlendirmeler izlenmez, link-local
+  (bulut üst veri servisi dahil) ve multicast adresler kabul edilmez.
 
 ---
 
@@ -280,6 +307,20 @@ Agent–server sürüm/protokol sözleşmesi: `docs/COMPATIBILITY.md`.
   göredir; e-posta saati dilimin adı ve o andaki ofsetiyle yazar ("11.10.2026 00:57:21 (Europe/Istanbul, UTC+3)").
   `/api/v1/meta` dilimi, ofseti ve server saatini döndürür; panel alt çubukta server saatini gösterir.
 - **Offline tespiti:** pull'da agent'a ulaşılamazsa, push'ta beklenen sürede veri gelmezse ayrı bir `host_offline` alert'i.
+  Beklenen süre sunucunun rapor aralığının üç katıdır ve **server'ın raporları alabildiği andan** sayılır: server yeniden
+  başlayınca ya da veritabanı kesintisi bitince süre baştan başlar. Böylece server'ın kendi kesintisi (güncelleme,
+  yeniden başlatma) çalışan sunucular için alert üretmez; kesinti sırasında gerçekten kapanan sunucu ise üç aralık sonra
+  bildirilir (30 sn aralıkta yaklaşık 100 sn, 1 saatlik aralıkta 3 saat).
+
+  ```mermaid
+  flowchart TD
+      C[Her 10 sn'de bir denetim] --> Q{Son raporun üzerinden<br/>3 aralık geçti mi?}
+      Q -- hayır --> OK[Çevrimiçi]
+      Q -- evet --> S{Server 3 aralıktır<br/>kesintisiz çalışıyor mu?}
+      S -- hayır --> W[Bekle: rapor server<br/>kapalıyken gelememiş olabilir]
+      S -- evet --> A[Çevrimdışı işaretle<br/>host_offline alert'i aç]
+      W --> C
+  ```
   Seçili bir disk üst üste birkaç raporda görünmezse `disk_missing`.
 - **Kime gider — bildirim kuralları:** kanal **nasıl** gideceğini, bildirim kuralı **kime** gideceğini söyler. Bir alert'in
   alıcıları üç kapsamdaki kuralların **toplamıdır** (hiçbiri diğerini ezmez):

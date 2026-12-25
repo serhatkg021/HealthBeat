@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext'
 import type { Permission } from '../auth/permissions'
 import { CommandLine } from '../components/CommandLine'
 import { Modal } from '../components/Modal'
+import { PullTlsNotice } from '../components/PullTlsNotice'
 import { SecretNotice } from '../components/SecretNotice'
 import { useTab } from '../components/useTab'
 import type { Host } from '../types/api'
@@ -251,10 +252,11 @@ function ConnectionCard({ host, onChanged, onError }: { host: Host; onChanged: (
         <Plug size={16} strokeWidth={1.75} />
         Bağlantı ayarları
       </h2>
+      {host.mode === 'pull' && <PullTlsNotice />}
       <form onSubmit={handleUpdate}>
         <div className="form-row">
           <label htmlFor="edit-title">Sunucu adı</label>
-          <input id="edit-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          <input id="edit-title" maxLength={200} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
         </div>
         <div className="form-row">
           <label htmlFor="edit-ip">IP</label>
@@ -266,6 +268,7 @@ function ConnectionCard({ host, onChanged, onError }: { host: Host; onChanged: (
             id="edit-interval"
             type="number"
             min={1}
+            max={86400}
             value={form.interval_seconds}
             onChange={(e) => setForm({ ...form, interval_seconds: Number(e.target.value) })}
           />

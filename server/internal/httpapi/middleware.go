@@ -46,13 +46,27 @@ func (d *Deps) authenticated(next http.HandlerFunc, allowPasswordChangeDue bool)
 			return
 		}
 
-		if claims.MustChangePassword && !allowPasswordChangeDue {
+		// Rol ve hesabın varlığı token'dan değil veritabanından okunur: rolü düşürülen ya da silinen bir kullanıcı,
+		// token'ının süresi dolana kadar eski yetkisiyle kalmamalı.
+		user, err := d.users.GetByID(r.Context(), claims.UserID)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusUnauthorized, "geçersiz ya da süresi dolmuş token")
+			return
+		}
+		if err != nil {
+			// 401 değil: panel 401'de oturumu kapatır, oysa sorun kullanıcıda değil.
+			slog.ErrorContext(r.Context(), "auth: lookup user", "err", err)
+			writeError(w, http.StatusInternalServerError, "oturum doğrulanamadı")
+			return
+		}
+
+		if (claims.MustChangePassword || user.MustChangePassword) && !allowPasswordChangeDue {
 			writeErrorCode(w, http.StatusForbidden, "devam etmeden önce şifrenizi değiştirmelisiniz", errorCodePasswordChangeRequired)
 			return
 		}
 
-		ctx := withUser(r.Context(), claims.UserID, claims.Email, claims.Role)
-		ctx = withScope(ctx, d.access.Scope(claims.Role, claims.UserID))
+		ctx := withUser(r.Context(), user.ID, user.Email, user.Role)
+		ctx = withScope(ctx, d.access.Scope(user.Role, user.ID))
 		next(w, r.WithContext(ctx))
 	}
 }
@@ -84,15 +98,13 @@ func (d *Deps) requirePermission(permKey string, next http.HandlerFunc) http.Han
 // taramak yerine o tek host'ı kimliğiyle bulur ve token'ı saklı hash'ine karşı doğrularız.
 func (d *Deps) requireHostAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ip := remoteIP(r)
-		if rejectIfThrottled(w, d.ingestFailures, ip) {
-			return
-		}
-
-		// Aşağıdaki her 401 kaynak IP'nin başarısızlık bütçesinden düşer; böylece token tahmin eden
-		// biri, aynı NAT'ın arkasında doğru kimlik doğrulayan diğer host'ları etkilemeden kısılır.
+		// Sınır yalnızca başarısız isteklere uygulanır: aynı NAT'ın arkasındaki bozuk bir agent, token'ı doğru olan
+		// ötekileri engellememeli. Token rastgele 256 bit olduğu için bu, tahmin etmeyi kolaylaştırmaz.
 		reject := func(message string) {
-			d.ingestFailures.Allow(ip)
+			if ok, retry := d.ingestFailures.Allow(limitKey(r)); !ok {
+				writeTooManyRequests(w, retry)
+				return
+			}
 			writeError(w, http.StatusUnauthorized, message)
 		}
 
@@ -111,7 +123,10 @@ func (d *Deps) requireHostAuth(next http.HandlerFunc) http.HandlerFunc {
 		mode, orgID, apiTokenHash, err := d.hosts.GetAuthByID(r.Context(), hostID)
 		if err != nil {
 			if !errors.Is(err, store.ErrNotFound) {
+				// Veritabanı hatası agent'ın suçu değildir: 401 ve IP'nin bütçesi değil.
 				slog.ErrorContext(r.Context(), "host auth: lookup host", "err", err)
+				writeError(w, http.StatusInternalServerError, "sunucu kimliği doğrulanamadı")
+				return
 			}
 			reject("geçersiz sunucu kimlik bilgisi")
 			return

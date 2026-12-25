@@ -247,6 +247,7 @@ func TestMaskBody(t *testing.T) {
 		{"broken json", `{"password":"abc","x":1`, false, "", `{"password":"[REDACTED]","x":1`},
 		{"truncated mid-value", `{"token":"abcdef`, true, "", `{"token":"[REDACTED]"`},
 		{"unquoted value", `{"secret":12345,`, true, "", `{"secret":"[REDACTED]",`},
+		{"escaped key in broken json", `{"pass\u0077ord":"abc","x":1`, false, "", `{"pass\u0077ord":"[REDACTED]","x":1`},
 		{"plain text", `hello`, false, "", `hello`},
 		{"gzip", "\x1f\x8b", false, "gzip", "[gzip-encoded body omitted]"},
 		{"binary", "\xff\xfe\x00\x01garbage\xff", false, "", "[binary body omitted]"},

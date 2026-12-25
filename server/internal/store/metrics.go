@@ -164,31 +164,49 @@ func (s *Metrics) ReplaceDockerContainers(ctx context.Context, hostID uuid.UUID,
 	return tx.Commit(ctx)
 }
 
-// ListByHostAndRange, host detay sayfasının hem "Genel" sekmesindeki anlık kartlarını (son
-// nokta) hem geçmiş grafiklerini besler (bkz. docs/MIMARI.md bölüm 7: GET /hosts/:id/metrics?from=&to=).
-// Her zaman HAM satırları döndürür — hiçbir kovalama/ortalama yapmaz.
-func (s *Metrics) ListByHostAndRange(ctx context.Context, hostID uuid.UUID, from, to time.Time) ([]model.MetricPoint, error) {
-	rows, err := s.pool.Query(ctx,
-		`SELECT `+metricPointColumns+`
-		 FROM metrics
-		 WHERE host_id = $1 AND recorded_at BETWEEN $2 AND $3
-		 ORDER BY recorded_at`,
-		hostID, from, to,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+// metricBatchSize, EachBatchInRange'in bir seferde okuduğu satır sayısıdır.
+const metricBatchSize = 2000
 
-	points := []model.MetricPoint{}
-	for rows.Next() {
-		p, err := scanMetricPoint(rows)
+// EachBatchInRange, aralıktaki HAM satırları (kovalama/ortalama yok) zaman sırasıyla, gruplar hâlinde fn'e verir; geçmiş
+// grafiklerini besler (bkz. docs/MIMARI.md bölüm 7: GET /hosts/:id/metrics?from=&to=). Aralık ne kadar geniş olursa olsun
+// bellekte tek bir grup durur ve gruplar arasında veritabanı bağlantısı tutulmaz (yavaş bir istemci havuzu tüketmesin).
+// points yalnızca çağrı boyunca geçerlidir; fn'in hatası okumayı durdurur ve olduğu gibi döner.
+func (s *Metrics) EachBatchInRange(ctx context.Context, hostID uuid.UUID, from, to time.Time, fn func(points []model.MetricPoint) error) error {
+	points := make([]model.MetricPoint, 0, metricBatchSize)
+	op := ">="
+	for {
+		rows, err := s.pool.Query(ctx,
+			`SELECT `+metricPointColumns+`
+			 FROM metrics
+			 WHERE host_id = $1 AND recorded_at `+op+` $2 AND recorded_at <= $3
+			 ORDER BY recorded_at LIMIT $4`,
+			hostID, from, to, metricBatchSize,
+		)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		points = append(points, p)
+		points = points[:0]
+		for rows.Next() {
+			p, err := scanMetricPoint(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			points = append(points, p)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(points) > 0 {
+			if err := fn(points); err != nil {
+				return err
+			}
+		}
+		if len(points) < metricBatchSize {
+			return nil
+		}
+		from, op = points[len(points)-1].Timestamp, ">" // (host_id, recorded_at) birincil anahtardır: satır atlanmaz
 	}
-	return points, rows.Err()
 }
 
 const metricPointColumns = `recorded_at, cpu_usage_pct, ram_usage_pct, disk_json, system_json, disk_io_json, net_io_json`

@@ -627,3 +627,33 @@ func TestSnapshotListsPolledHosts(t *testing.T) {
 		t.Fatalf("after a poll = %+v", snap)
 	}
 }
+
+// Agent'ın yönlendirmesi izlenmez: ele geçirilmiş bir makine server'a başka bir adrese istek attıramaz.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var reached atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached.Add(1)
+		report(1, 1)(w, r)
+	}))
+	defer target.Close()
+
+	e := newEnv(t, 10, func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, http.StatusFound) })
+	e.poll()
+	if e.fake.requests.Load() != 1 || reached.Load() != 0 || e.metricRows() != 0 {
+		t.Fatalf("agent requests = %d, redirect target requests = %d, metric rows = %d; want 1, 0, 0",
+			e.fake.requests.Load(), reached.Load(), e.metricRows())
+	}
+}
+
+// Eski bir kayıttaki kullanılamaz adrese istek atılmaz (panel artık böyle bir kayıt oluşturmaz).
+func TestUnusablePullAddressIsNotPolled(t *testing.T) {
+	e := newEnv(t, 10, report(1, 1))
+	if _, err := e.pool.Exec(e.ctx, `UPDATE hosts SET pull_endpoint = $2 WHERE id = $1`, e.host.ID,
+		"@"+strings.TrimPrefix(e.fake.URL, "https://")+"/api/v1/status"); err != nil {
+		t.Fatal(err)
+	}
+	e.poll()
+	if n := e.fake.requests.Load(); n != 0 {
+		t.Fatalf("%d request(s) sent to an address outside the host's IP", n)
+	}
+}

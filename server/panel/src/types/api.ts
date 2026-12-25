@@ -674,6 +674,8 @@ export interface Meta {
   utc_offset: string
   utc_offset_seconds: number
   server_time: string
+  // Pull agent'larının sertifikaları doğrulanıyor mu (server'da PULL_CA_CERT_FILE).
+  pull_tls_verified: boolean
 }
 
 // Bakım pencereleri (GET /api/v1/maintenance-windows). Saatler kurulumun saat diliminde yerel saattir

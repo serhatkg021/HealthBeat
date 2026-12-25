@@ -3,6 +3,7 @@ package ingest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -106,6 +107,49 @@ func TestRecordStoresAndEvaluates(t *testing.T) {
 	e.engine.Flush()
 	if n := e.openAlerts(t, e.host); n != 1 {
 		t.Fatalf("open alerts = %d, want 1 (cpu 91 > critical 80)", n)
+	}
+}
+
+// Disk sınırını aşan raporda izlenen mount'lar (seçilen ya da kendi eşiği olan) kalır; sağlam disk kaybolmuş sayılmaz.
+func TestDiskLimitDoesNotReportWatchedMountsMissing(t *testing.T) {
+	var disks []model.DiskUsage
+	for i := range 300 {
+		disks = append(disks, model.DiskUsage{Mount: fmt.Sprintf("/m-%05d", i), UsedPct: 10, Total: 100, Free: 90})
+	}
+	disks = append(disks, model.DiskUsage{Mount: "/zz-watched", UsedPct: 10, Total: 100, Free: 90})
+
+	for name, watch := range map[string]func(e *env) error{
+		"selected": func(e *env) error {
+			return e.hosts.SetDiskAlertMounts(context.Background(), e.host, false, []string{"/zz-watched"})
+		},
+		"own threshold": func(e *env) error {
+			_, err := e.pool.Exec(context.Background(),
+				`INSERT INTO host_custom_thresholds (host_id, metric_type, subject, warning_level, critical_level) VALUES ($1, 'disk', '/zz-watched', 80, 90)`, e.host)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			if err := watch(e); err != nil {
+				t.Fatal(err)
+			}
+			for range 4 {
+				if err := e.svc.Record(ctx, ingest.Report{HostID: e.host, OrgID: e.org, Source: ingest.SourcePush,
+					Payload: model.MetricsIngestRequest{CPUUsagePct: 1, RAMUsagePct: 1, Disk: slices.Clone(disks)}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.engine.Flush()
+			latest, err := e.metrics.Latest(ctx, e.host)
+			if err != nil || len(latest.Disk) != 256 ||
+				!slices.ContainsFunc(latest.Disk, func(d model.DiskUsage) bool { return d.Mount == "/zz-watched" }) {
+				t.Fatalf("stored disks = %d, %v; want 256 including the watched mount", len(latest.Disk), err)
+			}
+			if n := e.openAlerts(t, e.host); n != 0 {
+				t.Fatalf("open alerts = %d, want 0", n)
+			}
+		})
 	}
 }
 

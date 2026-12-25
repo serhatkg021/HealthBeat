@@ -136,5 +136,16 @@ func (d *Deps) Router() http.Handler {
 	mux.HandleFunc("GET /api/v1/dashboard/overview", d.requirePermission("dashboard.view", handle(d.handleDashboardOverview)))
 
 	// Dıştan içe: istek kimliği → istemci IP'si → istek logu (panic kurtarma ve hata ayrıntısı dahil) → rotalar.
-	return withRequestID(d.resolveClientIP(d.requestLog(mux)))
+	return withSecurityHeaders(withRequestID(d.resolveClientIP(d.requestLog(mux))))
+}
+
+// withSecurityHeaders, her yanıta tarayıcı güvenlik başlıklarını ekler: içerik türü tahmin edilmez ve bu adrese bundan
+// sonra yalnızca HTTPS ile gelinir (server zaten düz HTTP sunmaz). Panelin kendi başlıkları nginx'tedir.
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Strict-Transport-Security", "max-age=31536000")
+		next.ServeHTTP(w, r)
+	})
 }
