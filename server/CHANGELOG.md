@@ -10,6 +10,13 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ## [Yayınlanmamış]
 
+### Düzeltildi
+- Server Go 1.27.5 ile derleniyor: Go 1.27.4 standart kütüphanesinde, server'ın çağırdığı kodu etkileyen altı güvenlik
+  açığı kapandı (`govulncheck` temiz).
+- İmajlar derlenirken taban imajın işletim sistemi paketleri güncelleniyor (`apk upgrade`): önceden yayımlanan imajlar,
+  taban imajda düzeltmesi hazır olan açıkları taşıyabiliyordu.
+- Panel: `vite` ve `es-toolkit` güncellendi (bilinen güvenlik açıkları; `npm audit` temiz).
+
 ## [2.3.0] - 2026-11-29
 
 Agent paketlerinin server'dan dağıtıldığı sürüm; Go standart kütüphanesindeki iki güvenlik açığı da kapandı. Migration

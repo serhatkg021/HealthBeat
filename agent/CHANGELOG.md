@@ -9,6 +9,10 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ## [Yayınlanmamış]
 
+### Düzeltildi
+- Agent Go 1.27.5 ile derleniyor: Go 1.27.4 standart kütüphanesinde, agent'ın çağırdığı kodu etkileyen dört güvenlik
+  açığı kapandı (`govulncheck` temiz).
+
 ## [1.1.1] - 2026-11-29
 
 Düzeltme sürümü: yeni özellik yok, protokol 4 aynı; server uyumluluğu 1.1.0 ile aynıdır.
