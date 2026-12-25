@@ -17,6 +17,11 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 ### Değişti
 - Yöneticinin var olan bir kullanıcıya verdiği şifre artık geçicidir: kullanıcı ilk girişte kendi şifresini seçer (yeni
   hesaplarda zaten böyleydi).
+- Pull sunucusunun endpoint'i `/` ile başlamalı ve IP'si link-local ya da multicast olmamalı. **Güncellemeden önce:** `/`
+  ile başlamayan bir endpoint kaydı artık sorgulanmaz (server loguna yazılır); sunucuyu doğru endpoint'le yeniden ekle.
+  Agent'ın yönlendirme yanıtı izlenmez.
+- Bir rapordan en çok 1000 container ve 256 disk işlenir; fazlası loglanıp atılır, rapor reddedilmez.
+- Sunucu adı en çok 200 karakter, rapor aralığı en çok 86400 saniye (1 gün) olabilir.
 - IPv6'da IP başına sınırlar /64 ağı başına sayılır. Denetim kaydı tam adresi yazmaya devam eder.
 
 ### Düzeltildi
@@ -24,6 +29,13 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - **Güvenlik:** rolü düşürülen ya da silinen kullanıcı yetkisini hemen kaybediyor; önceden oturumunun access token'ı
   dolana kadar (varsayılan 15 dakika) eski rolüyle işlem yapabiliyordu.
 - **Güvenlik:** şifre ya da e-posta değişince önceden istenmiş şifre sıfırlama bağlantısı geçersiz oluyor.
+- **Güvenlik:** bir pull sunucusu kaydı ya da agent yanıtı, server'a başka adreslere istek attıramıyor.
+- Server yeniden başlayınca (ör. güncellemede) ya da veritabanı kesintisinden sonra çalışan sunucular için yanlış
+  "çevrimdışı" alert'i ve e-postası üretilmiyor.
+- IPv6 adresli pull sunucuları sorgulanabiliyor.
+- Çok geniş bir metrik aralığı istemek server belleğini doldurmuyor; yanıt grup grup yazılıyor.
+- Metin alanında NUL karakteri ya da çok büyük bir aralık 500 yerine 400 döndürüyor.
+- Bozuk bir istek gövdesi loglanırken kaçış içeren anahtarların değeri de maskeleniyor.
 - Aynı IP adresinin arkasındaki (NAT) hatalı token'lı bir agent, sağlam agent'ların raporlarını engellemiyor.
 - Agent kimliği doğrulanırken veritabanı hatası olursa 401 yerine 500 dönüyor.
 - Server Go 1.27.5 ile derleniyor: Go 1.27.4 standart kütüphanesinde, server'ın çağırdığı kodu etkileyen altı güvenlik

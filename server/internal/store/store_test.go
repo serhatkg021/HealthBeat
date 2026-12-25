@@ -295,12 +295,17 @@ func TestHostStaleDetection(t *testing.T) {
 		}
 	}
 
-	stale, err := hosts.ListStale(ctx, 3) // grace = 30 sn
+	stale, err := hosts.ListStale(ctx, 3, time.Hour) // grace = 30 sn
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(stale) != 1 || stale[0].ID != silent {
 		t.Fatalf("stale = %+v, want only the silent host", stale)
+	}
+
+	// Server 29 sn'dir ayakta: host'un 30 sn'lik süresi henüz dolmuş olamaz.
+	if stale, err = hosts.ListStale(ctx, 3, 29*time.Second); err != nil || len(stale) != 0 {
+		t.Fatalf("right after a restart: stale = %+v, err = %v; want none", stale, err)
 	}
 }
 
@@ -753,7 +758,17 @@ func seedMetrics(t *testing.T, pool interface {
 	}
 }
 
-// ListByHostAndRange hiçbir zaman kovalamaz/ortalamaz: aralıktaki her ham satır, sıralı ve
+// metricsInRange, EachBatchInRange'in verdiği bütün satırları toplar.
+func metricsInRange(m *store.Metrics, ctx context.Context, host uuid.UUID, from, to time.Time) ([]model.MetricPoint, error) {
+	var all []model.MetricPoint
+	err := m.EachBatchInRange(ctx, host, from, to, func(points []model.MetricPoint) error {
+		all = append(all, points...)
+		return nil
+	})
+	return all, err
+}
+
+// EachBatchInRange hiçbir zaman kovalamaz/ortalamaz: aralıktaki her ham satır, sıralı ve
 // değiştirilmemiş, döner — kısa vadeli bir tepe noktası (ör. bir alert'i tetikleyen okuma)
 // komşu örneklerle ortalanıp kaybolmasın diye.
 func TestMetricsRangeReturnsEveryRawSample(t *testing.T) {
@@ -764,7 +779,7 @@ func TestMetricsRangeReturnsEveryRawSample(t *testing.T) {
 
 	end := time.Now().UTC().Truncate(time.Second)
 	seedMetrics(t, pool, host, end, 30, time.Minute, `(10 + (29 - g) * 1)`)
-	pts, err := m.ListByHostAndRange(ctx, host, end.Add(-time.Hour), end)
+	pts, err := metricsInRange(m, ctx, host, end.Add(-time.Hour), end)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -783,16 +798,16 @@ func TestMetricsRangeReturnsEveryRawSample(t *testing.T) {
 	}
 
 	// Aşırı dar / dejenere aralıklar da çalışır.
-	if pts, err := m.ListByHostAndRange(ctx, host, end, end); err != nil || len(pts) != 1 {
+	if pts, err := metricsInRange(m, ctx, host, end, end); err != nil || len(pts) != 1 {
 		t.Fatalf("zero-width range: %d points, err=%v", len(pts), err)
 	}
-	if pts, err := m.ListByHostAndRange(ctx, host, end.Add(time.Hour), end.Add(2*time.Hour)); err != nil || len(pts) != 0 {
+	if pts, err := metricsInRange(m, ctx, host, end.Add(time.Hour), end.Add(2*time.Hour)); err != nil || len(pts) != 0 {
 		t.Fatalf("empty range: %d points, err=%v", len(pts), err)
 	}
 }
 
 // Büyük bir örnek sayısı da (ör. 200.000 satır geniş bir aralıkta) bounded/kovalanmaz — hepsi
-// olduğu gibi döner. Yanıt boyutu bilinçli olarak sınırlanmıyor.
+// olduğu gibi, birkaç grupta ve tekrarsız döner. Yanıt boyutu bilinçli olarak sınırlanmıyor.
 func TestMetricsRangeWithManySamplesReturnsAllOfThem(t *testing.T) {
 	pool := testdb.New(t)
 	m := store.NewMetrics(pool)
@@ -800,12 +815,17 @@ func TestMetricsRangeWithManySamplesReturnsAllOfThem(t *testing.T) {
 	end := time.Now().UTC()
 	seedMetrics(t, pool, host, end, 5000, time.Second, `50`)
 
-	pts, err := m.ListByHostAndRange(context.Background(), host, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), end)
+	pts, err := metricsInRange(m, context.Background(), host, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), end)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(pts) != 5000 {
 		t.Fatalf("%d points, want all 5,000 raw samples (no bucketing)", len(pts))
+	}
+	for i := 1; i < len(pts); i++ {
+		if !pts[i].Timestamp.After(pts[i-1].Timestamp) {
+			t.Fatalf("points %d and %d are not strictly ascending across batches", i-1, i)
+		}
 	}
 }
 

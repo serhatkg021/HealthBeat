@@ -79,11 +79,12 @@ export function validateStep(step: StepId, d: WizardDraft): string[] {
       if (d.ip.trim() === '') errors.push('IP zorunlu.')
       else if (!looksLikeIP(d.ip)) errors.push('IP geçerli bir IPv4 ya da IPv6 adresi olmalı.')
       const interval = Number(d.intervalSeconds)
-      if (!Number.isInteger(interval) || interval < 1) errors.push('Aralık en az 1 saniye olan bir tam sayı olmalı.')
+      if (!Number.isInteger(interval) || interval < 1 || interval > 86400) errors.push('Aralık 1 ile 86400 saniye (1 gün) arasında bir tam sayı olmalı.')
       if (d.mode === 'pull') {
         const port = Number(d.pullPort)
         if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('Pull port 1 ile 65535 arasında olmalı.')
         if (d.pullEndpoint.trim() === '') errors.push('Pull endpoint zorunlu.')
+        else if (!d.pullEndpoint.trim().startsWith('/')) errors.push('Pull endpoint / ile başlayan bir yol olmalı (ör. /api/v1/status).')
       }
       break
     }

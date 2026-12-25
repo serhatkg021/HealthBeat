@@ -205,7 +205,7 @@ function ServerStep({ draft, update }: { draft: WizardDraft; update: (patch: Par
     <div>
       <div className="form-row">
         <label htmlFor="w-title">Sunucu adı</label>
-        <input id="w-title" value={draft.title} onChange={(e) => update({ title: e.target.value })} autoFocus />
+        <input id="w-title" maxLength={200} value={draft.title} onChange={(e) => update({ title: e.target.value })} autoFocus />
       </div>
       <div className="form-row">
         <label htmlFor="w-ip">IP</label>

@@ -2,10 +2,12 @@
 package model
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -391,6 +393,30 @@ func (r MetricsIngestRequest) Validate() error {
 		return errors.New("ram_total_mb negatif olamaz")
 	}
 	return nil
+}
+
+// Bir raporda işlenen en çok container ve disk (mount) sayısı. Her biri ayrı bir alert ve bildirim konusu olduğundan,
+// sınırsız bir liste tek bir agent'ın server'ı alert'e ve e-postaya boğmasına izin verirdi.
+const (
+	maxReportContainers = 1000
+	maxReportDisks      = 256
+)
+
+// LimitLists, container ve disk listelerini sınırlara kırpar ve atılan girdi sayılarını döndürür. Rapor reddedilmez
+// (eski agent'lar bozulmasın). Ada göre ilk olanlar kalır: agent'ın sırası rapordan rapora değişse de aynı girdiler
+// izlenir, alert'ler açılıp kapanmaz.
+func (r *MetricsIngestRequest) LimitLists() (droppedContainers, droppedDisks int) {
+	if n := len(r.DockerContainers) - maxReportContainers; n > 0 {
+		sorted := slices.Clone(r.DockerContainers)
+		slices.SortStableFunc(sorted, func(a, b DockerContainerReport) int { return cmp.Compare(a.Name, b.Name) })
+		r.DockerContainers, droppedContainers = sorted[:maxReportContainers], n
+	}
+	if n := len(r.Disk) - maxReportDisks; n > 0 {
+		sorted := slices.Clone(r.Disk)
+		slices.SortStableFunc(sorted, func(a, b DiskUsage) int { return cmp.Compare(a.Mount, b.Mount) })
+		r.Disk, droppedDisks = sorted[:maxReportDisks], n
+	}
+	return droppedContainers, droppedDisks
 }
 
 // MetricPoint, panelin grafikleri için GET /hosts/:id/metrics'in döndürdüğü tek bir geçmiş örnektir.

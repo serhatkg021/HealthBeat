@@ -24,10 +24,11 @@ test('IP check accepts IPv4/IPv6 and rejects hostnames and out-of-range octets',
 })
 
 test('server step: required fields, interval and pull-only fields', () => {
+  assert.equal(validateStep('server', valid({ mode: 'pull', pullEndpoint: '@other.example/s' })).length, 1)
   assert.deepEqual(validateStep('server', valid()), [])
   assert.equal(validateStep('server', valid({ title: '  ' })).length, 1)
   assert.equal(validateStep('server', valid({ ip: 'nope' })).length, 1)
-  for (const interval of ['0', '-5', '1.5', 'abc', '']) assert.equal(validateStep('server', valid({ intervalSeconds: interval })).length, 1, interval)
+  for (const interval of ['0', '-5', '1.5', 'abc', '', '86401']) assert.equal(validateStep('server', valid({ intervalSeconds: interval })).length, 1, interval)
   // pull alanları yalnızca pull modunda denetlenir
   assert.deepEqual(validateStep('server', valid({ pullPort: 'garbage', pullEndpoint: '' })), [])
   assert.equal(validateStep('server', valid({ mode: 'pull', pullPort: '70000' })).length, 1)

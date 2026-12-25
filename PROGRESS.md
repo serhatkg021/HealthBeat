@@ -4,7 +4,11 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-25 — **Giriş ve oturum sıkılaştırıldı** (server): hız sınırı hakkı denemeden önce alınıyor,
+**Son güncelleme:** 2026-12-25 — **Çevrimdışı denetimi, pull ve girdi sınırları** (server): server yeniden açılınca ya da
+veritabanı kesintisinden sonra çalışan sunucular çevrimdışı sayılmıyor; pull yalnızca sunucunun kendi IP'sine gidiyor;
+geniş metrik aralığı belleğe alınmadan yazılıyor; rapor başına en çok 1000 container ve 256 disk; hatalı girdi 500 yerine
+400. Migration yok. Rapor başına bildirim sayısı hâlâ sınırsız (toplu e-posta ayrı iş).
+Önceki: 2026-12-25 — **Giriş ve oturum sıkılaştırıldı** (server): hız sınırı hakkı denemeden önce alınıyor,
 IPv6'da /64 başına sayılıyor, hesap başına sınır eklendi; rol her istekte veritabanından okunuyor; şifre ya da e-posta
 değişince bekleyen sıfırlama bağlantısı ölüyor; yöneticinin verdiği şifre geçici; bozuk agent aynı IP'dekileri
 engellemiyor. Migration yok. Gerçek bir IPv6 ağında denenmedi (birim testi var).
