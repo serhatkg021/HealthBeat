@@ -4,7 +4,11 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-25 — Server ve agent Go 1.27.5'e geçti (standart kütüphane açıkları); panelde `vite` ve
+**Son güncelleme:** 2026-12-25 — **Giriş ve oturum sıkılaştırıldı** (server): hız sınırı hakkı denemeden önce alınıyor,
+IPv6'da /64 başına sayılıyor, hesap başına sınır eklendi; rol her istekte veritabanından okunuyor; şifre ya da e-posta
+değişince bekleyen sıfırlama bağlantısı ölüyor; yöneticinin verdiği şifre geçici; bozuk agent aynı IP'dekileri
+engellemiyor. Migration yok. Gerçek bir IPv6 ağında denenmedi (birim testi var).
+Önceki: 2026-12-25 — Server ve agent Go 1.27.5'e geçti (standart kütüphane açıkları); panelde `vite` ve
 `es-toolkit` güncellendi; imajların son aşaması `apk upgrade` çalıştırıyor ve sürüm derlemesinde önbellekten gelmiyor
 (`release.yml`; bu adım ilk server sürümünde görülecek).
 Önceki: 2026-11-29 — Server + panel **2.3.0** sürümü hazırlandı (`server/CHANGELOG.md`: öne çıkanlar ve
@@ -144,7 +148,8 @@ DATABASE_URL='postgres://…' scripts/compat_e2e.sh
 
 ## Bilinen sınırlar
 
-- Access token'lar tek tek iptal edilemez (≤ 15 dk).
+- Access token'lar tek tek iptal edilemez (≤ 15 dk): çıkış yapılınca token süresi dolana kadar geçerlidir. Rol, hesabın
+  varlığı ve geçici şifre durumu ise her istekte veritabanından okunur.
 - Pull agent sertifikası varsayılan olarak doğrulanmaz (`PULL_CA_CERT_FILE` ile açılır).
 - Docker container geçmişi tutulmaz (yalnızca son durum). Protokol 4'ün anlık durumları (sıcaklık, RAID, süreçler, güncellemeler,
   saat senkronu) da geçmişsizdir; zaman serisi yalnızca CPU/bellek ayrıntısı, PSI, TCP, disk ve ağ G/Ç'sindedir.

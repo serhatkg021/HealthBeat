@@ -1110,21 +1110,18 @@ func TestBootstrapSuperAdmin(t *testing.T) {
 	}
 }
 
-func TestSetOwnPasswordClearsTheFlagButAdminResetDoesNot(t *testing.T) {
+func TestAdminPasswordIsTemporaryAndOwnPasswordIsNot(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
 	users := store.NewUsers(pool)
 	id := testdb.User(t, pool, "u@x.test", "operator", "old-password-123")
-	if _, err := pool.Exec(ctx, `UPDATE users SET must_change_password = true WHERE id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
 
-	// Yöneticinin şifreyi sıfırlaması, kullanıcının bir şifre seçmesi sayılmaz.
-	if err := users.UpdatePassword(ctx, id, "admin-chosen-hash"); err != nil {
+	// Yöneticinin belirlediği şifre geçicidir.
+	if err := users.UpdatePassword(ctx, id, "admin-chosen-hash", true); err != nil {
 		t.Fatal(err)
 	}
 	if u, hash, _ := users.GetByIDWithHash(ctx, id); !u.MustChangePassword || hash != "admin-chosen-hash" {
-		t.Fatalf("after admin reset: %+v hash=%q; the flag must stay set", u, hash)
+		t.Fatalf("after admin reset: %+v hash=%q; the flag must be set", u, hash)
 	}
 
 	if err := users.SetOwnPassword(ctx, id, "self-chosen-hash"); err != nil {

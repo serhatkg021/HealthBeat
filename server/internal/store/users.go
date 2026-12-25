@@ -221,21 +221,50 @@ func (s *Users) Update(ctx context.Context, id uuid.UUID, email, role *string) (
 		}
 		return model.User{}, err
 	}
+	if email != nil {
+		// Eski adrese gitmiş bir sıfırlama bağlantısı artık çalışmamalı.
+		if err := deletePendingResets(ctx, tx, id); err != nil {
+			return model.User{}, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return model.User{}, err
 	}
 	return u, nil
 }
 
-func (s *Users) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, passwordHash)
+// UpdatePassword, yöneticinin bir kullanıcı için belirlediği şifreyi saklar. mustChange, şifrenin geçici olduğunu söyler:
+// kullanıcı ilk girişte kendi şifresini seçmek zorundadır (yönetici onun şifresini bilmeye devam etmesin).
+func (s *Users) UpdatePassword(ctx context.Context, id uuid.UUID, passwordHash string, mustChange bool) error {
+	return s.setPassword(ctx, id, passwordHash, mustChange)
+}
+
+// setPassword, şifreyi değiştirir ve kullanıcının bekleyen sıfırlama bağlantılarını aynı işlemde siler: şifre çoğunlukla
+// "başkası erişebiliyor olabilir" diye değiştirilir, önceden istenmiş bir bağlantı onu geri değiştirememeli.
+func (s *Users) setPassword(ctx context.Context, id uuid.UUID, passwordHash string, mustChange bool) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx,
+		`UPDATE users SET password_hash = $2, must_change_password = $3 WHERE id = $1`, id, passwordHash, mustChange)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if err := deletePendingResets(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func deletePendingResets(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL`, userID)
+	return err
 }
 
 func (s *Users) TouchLastLogin(ctx context.Context, id uuid.UUID) error {
@@ -263,19 +292,9 @@ func (s *Users) Delete(ctx context.Context, id uuid.UUID) error {
 	return tx.Commit(ctx)
 }
 
-// SetOwnPassword, kullanıcının kendisi için seçtiği şifreyi saklar: hash'i değiştirir ve
-// must_change_password'ü temizler. (Bir yöneticinin UpdatePassword ile birinin şifresini
-// sıfırlaması bayrağa bilerek dokunmaz.)
+// SetOwnPassword, kullanıcının kendisi için seçtiği şifreyi saklar ve must_change_password'ü temizler.
 func (s *Users) SetOwnPassword(ctx context.Context, id uuid.UUID, passwordHash string) error {
-	tag, err := s.pool.Exec(ctx,
-		`UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1`, id, passwordHash)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.setPassword(ctx, id, passwordHash, false)
 }
 
 // CountSuperAdmins, kaç super_admin olduğunu söyler.

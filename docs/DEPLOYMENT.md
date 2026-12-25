@@ -193,7 +193,37 @@ https://<server>:8443/agent/download/<sürüm>/<dosya>
 
 Rate limiter süreç içidir: birden fazla server kopyası çalıştırırsan her biri kendi sayacını tutar.
 
-Başarısız giriş/yenileme ve şifre sıfırlama sınırları **istemci IP'si** başına sayılır; denetim kaydı da bu IP'yi yazar.
+| Sınır | Neyi sayar | Kime göre | Varsayılan |
+| --- | --- | --- | --- |
+| Giriş (IP) | Başarısız giriş, oturum yenileme, şifre değiştirme | İstemci IP'si | 10 hak, dakikada 10 dolar (panelden değişir) |
+| Giriş (hesap) | Başarısız giriş | E-posta | 30 hak, dakikada 2 dolar |
+| Agent kimliği | Hatalı sunucu kimliği ya da token | İstemci IP'si | Giriş (IP) ile aynı |
+| Agent raporu | Doğrulanmış raporlar | Sunucu | 20 hak, dakikada 120 dolar (panelden değişir) |
+
+- **IPv6'da "IP" bir /64 ağıdır:** tek bir bağlantı genellikle ağın tamamını kullanabildiği için adres başına saymak bir şey
+  sınırlamazdı. Denetim kaydı tam adresi yazar.
+- **Hak denemeden önce alınır, başarılıysa geri verilir.** Aynı anda gönderilen istekler sınırı aşamaz, başarılı girişler
+  hakkı harcamaz.
+- **Hesap sınırı kilit değildir.** Son 30 günde o hesaba başarıyla girilmiş bir ağ ondan etkilenmez; böylece bilerek
+  hatalı deneyen biri hesabın sahibini dışarıda bırakamaz. Yeni bir ağdan girmesi gereken kullanıcı şifresini e-postayla
+  sıfırlayınca sınır da sıfırlanır.
+- **Token'ı doğru olan agent, aynı adresteki bozuk agent'lardan etkilenmez:** agent kimliği sınırı yalnızca hatalı isteklere
+  uygulanır.
+
+```mermaid
+flowchart TD
+    G[Giriş isteği] --> IP{Bu IP'nin<br/>hakkı var mı?}
+    IP -- hayır --> D[429, şifreye bakılmaz]
+    IP -- evet, hak alınır --> H{Bu hesabın<br/>hakkı var mı?}
+    H -- evet, hak alınır --> S{Şifre doğru mu?}
+    H -- hayır --> B{Hesaba bu ağdan<br/>son 30 günde girilmiş mi?}
+    B -- hayır --> D
+    B -- evet --> S
+    S -- hayır --> F[401, alınan haklar yanar]
+    S -- evet --> O[Oturum açılır, haklar geri verilir]
+```
+
+Giriş ve şifre sıfırlama sınırları **istemci IP'si** başına sayılır; denetim kaydı da bu IP'yi yazar.
 İstemci IP'si normalde TCP eşidir. Server bir reverse proxy'nin arkasındaysa eş proxy'nin kendisidir — Docker Compose'da
 panel `/api/`'yi server'a proxy'lediği için bütün panel kullanıcıları tek IP (panel container'ı) görünürdü ve tek bir
 kişinin hatalı girişleri herkesi kilitlerdi. Bu yüzden `TRUSTED_PROXIES`'teki proxy'lerden gelen isteklerde istemci IP'si

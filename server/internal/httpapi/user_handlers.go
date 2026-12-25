@@ -203,11 +203,15 @@ func (d *Deps) handleUpdateUser(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return fail("update user: hash password", err)
 		}
-		if err := d.users.UpdatePassword(r.Context(), id, hash); err != nil {
+		// Yöneticinin başkası için yazdığı şifre geçicidir; kendi şifresiyse zaten kendi seçimidir.
+		callerID, _ := userIDFromContext(r.Context())
+		if err := d.users.UpdatePassword(r.Context(), id, hash, callerID != id); err != nil {
 			return fail("update user: update password", err)
 		}
+		user.MustChangePassword = callerID != id
+		d.cancelResetMail(r.Context(), user.Email)
 		// Şifre değişikliği mevcut oturumları sonlandırmalı — genellikle bu yüzden değiştirilir.
-		// (Zaten verilmiş access token'lar kısa TTL'lerini doldurur; tek tek iptal edilemezler.)
+		// (Zaten verilmiş access token'lar yalnızca şifre değiştirmeye yarar: bkz. authenticated, must_change_password.)
 		if err := d.refreshTokens.RevokeAllForUser(r.Context(), id); err != nil {
 			return serverErr("şifre değişti ancak mevcut oturumlar sonlandırılamadı", "update user: revoke sessions", err)
 		}
