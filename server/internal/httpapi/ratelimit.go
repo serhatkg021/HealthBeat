@@ -4,6 +4,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -25,15 +26,48 @@ func remoteIP(r *http.Request) string {
 	return host
 }
 
-// rejectIfThrottled, key'in l içinde bütçesi kalmadığında 429 yazar ve true döndürür. Bir
-// jeton tüketmez — başarısızlıkta l.Allow ile eşleştirin.
-func rejectIfThrottled(w http.ResponseWriter, l *ratelimit.Limiter, key string) bool {
-	ok, retry := l.Check(key)
-	if ok {
-		return false
+// limitKey, IP başına sayılan sınırların anahtarıdır. IPv4'te adresin kendisi; IPv6'da /64 ağıdır, çünkü tek bir
+// bağlantı genellikle /64'ün tamamını kullanır ve her istekte yeni bir adresle gelebilirdi. Denetim kaydı ve loglar tam
+// adresi (remoteIP) yazmaya devam eder.
+func limitKey(r *http.Request) string {
+	ip := remoteIP(r)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
 	}
-	writeTooManyRequests(w, retry)
-	return true
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+// attempt, yalnızca başarısızlığı sayan bir sınırdan önceden alınmış haktır. Hak iş başlamadan alınır: önce denetleyip
+// sonra düşmek, aynı anda gelen isteklerin aynı hakkı kullanmasına izin verirdi.
+type attempt struct {
+	limiter *ratelimit.Limiter
+	key     string
+	failed  bool
+}
+
+// beginAttempt, l'den key için bir hak alır; hak yoksa 429 yazar ve false döner. Dönen attempt'in done'ı mutlaka
+// (defer ile) çağrılmalıdır.
+func beginAttempt(w http.ResponseWriter, l *ratelimit.Limiter, key string) (*attempt, bool) {
+	if ok, retry := l.Allow(key); !ok {
+		writeTooManyRequests(w, retry)
+		return nil, false
+	}
+	return &attempt{limiter: l, key: key}, true
+}
+
+// fail, denemeyi başarısız sayar: alınan hak geri verilmez.
+func (a *attempt) fail() { a.failed = true }
+
+// done, başarısız sayılmamış denemenin hakkını geri verir.
+func (a *attempt) done() {
+	if !a.failed {
+		a.limiter.Refund(a.key)
+	}
 }
 
 func writeTooManyRequests(w http.ResponseWriter, retryAfter time.Duration) {

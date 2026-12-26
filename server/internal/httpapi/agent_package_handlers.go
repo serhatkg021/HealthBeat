@@ -266,7 +266,7 @@ func (d *Deps) agentDownloadsEnabled() bool {
 // GET /agent/download/{version}/{filename} — kimlik doğrulamasız. Kapalıysa, dosya adı tanınmıyorsa ya da paket yoksa
 // hep aynı 404 döner. Range desteklenir; indirme sayımı için bkz. countsAsDownload.
 func (d *Deps) handleAgentDownload(w http.ResponseWriter, r *http.Request) {
-	if ok, retry := d.agentDownloads.Allow(remoteIP(r)); !ok {
+	if ok, retry := d.agentDownloads.Allow(limitKey(r)); !ok {
 		writeTooManyRequests(w, retry)
 		return
 	}

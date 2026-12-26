@@ -62,7 +62,7 @@ func TestLoginThrottledOnceFailureBudgetSpent(t *testing.T) {
 	h := d.Router()
 
 	for i := 0; i < authFailureBurst; i++ {
-		d.loginFailures.Allow("203.0.113.7") // handleLogin'in başarısız deneme başına yaptığı gibi
+		d.loginFailures.Allow("203.0.113.7") // başarısız bir girişin bıraktığı gibi
 	}
 
 	rec := do(h, "POST", "/api/v1/auth/login", "203.0.113.7:1234", nil, `{"email":"a@b.c","password":"x"}`)
@@ -176,5 +176,46 @@ func TestSetRateLimitsAppliesAtRuntime(t *testing.T) {
 	}
 	if rec := do(h, "POST", "/api/v1/metrics", "203.0.113.7:4000", nil, "{}"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("status after re-enabling and another burst = %d, want 429", rec.Code)
+	}
+}
+
+// limitKey: IPv4'te adres, IPv6'da /64 ağı (IPv4 eşlemeli adres IPv4 sayılır).
+func TestLimitKeyGroupsIPv6ByNetwork(t *testing.T) {
+	for remote, want := range map[string]string{
+		"203.0.113.7:4000":            "203.0.113.7",
+		"[::ffff:203.0.113.7]:4000":   "203.0.113.7",
+		"[2001:db8:1:2::1]:4000":      "2001:db8:1:2::/64",
+		"[2001:db8:1:2:a:b:c:d]:4000": "2001:db8:1:2::/64",
+		"[2001:db8:1:3::1]:4000":      "2001:db8:1:3::/64",
+		"[fe80::1%eth0]:4000":         "fe80::/64",
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = remote
+		if got := limitKey(r); got != want {
+			t.Errorf("limitKey(%s) = %q, want %q", remote, got, want)
+		}
+	}
+}
+
+func TestIngestFailuresAreCountedPerIPv6Network(t *testing.T) {
+	h := newLimitedDeps().Router()
+	for i := range authFailureBurst {
+		addr := "[2001:db8::" + strconv.Itoa(i+1) + "]:4000"
+		if rec := do(h, "POST", "/api/v1/metrics", addr, nil, "{}"); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d, want 401", i+1, rec.Code)
+		}
+	}
+	if rec := do(h, "POST", "/api/v1/metrics", "[2001:db8::ffff]:4000", nil, "{}"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("new address in the same /64: status = %d, want 429", rec.Code)
+	}
+}
+
+func TestSecurityHeadersOnEveryResponse(t *testing.T) {
+	h := newLimitedDeps().Router()
+	for _, path := range []string{"/healthz", "/api/v1/me", "/no-such-path"} { // 200, 401, 404
+		rec := do(h, "GET", path, "203.0.113.7:4000", nil, "")
+		if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Strict-Transport-Security") == "" {
+			t.Errorf("%s (%d): headers = %v", path, rec.Code, rec.Header())
+		}
 	}
 }

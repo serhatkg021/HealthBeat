@@ -1930,13 +1930,14 @@ func TestAccountsCreatedByAnAdministratorMustChooseTheirOwnPasswordFirst(t *test
 		t.Fatal("the flag survived the user choosing their own password")
 	}
 
-	// Şifresini seçmiş bir kullanıcıya yönetici şifre sıfırlayınca bayrak bilerek geri gelmez
-	// (SetOwnPassword/UpdatePassword ayrımı).
+	// Yöneticinin sonradan verdiği şifre de geçicidir: kullanıcı kendi şifresini seçene kadar başka bir şey yapamaz.
 	a.expect(200, "PUT", "/api/v1/users/"+created.ID.String(), root, map[string]any{"password": "reset-by-admin-789"}, nil)
 	a.expect(200, "POST", "/api/v1/auth/login", "", map[string]string{"email": "new@x.test", "password": "reset-by-admin-789"}, &again)
-	if again.User.MustChange {
-		t.Fatal("an administrator resetting a password must not change the existing policy for that account")
+	if !again.User.MustChange {
+		t.Fatal("a password chosen by an administrator must be temporary")
 	}
+	// Kullanıcının yönetici şifreyi değiştirmeden önce açılmış oturumu da aynı kapıdan geçer.
+	a.expect(403, "GET", "/api/v1/me/hosts", login.AccessToken, nil, nil)
 }
 
 // Agent'ın bildirdiği donanım toplamları hosts'ta "son bilinen değer" olarak saklanır: yeni

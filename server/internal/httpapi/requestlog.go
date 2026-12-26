@@ -237,8 +237,9 @@ const redacted = "[REDACTED]"
 var sensitiveKey = regexp.MustCompile(`(?i)passw|token|secret|authorization|cookie`)
 
 // sensitiveJSONValue, ayrıştırılamayan (kesilmiş ya da bozuk) JSON'da hassas bir anahtarın değerini bulur: tırnaklı
-// değer (sonu kesilmiş olabilir) ya da tırnaksız bir değer.
-var sensitiveJSONValue = regexp.MustCompile(`(?i)("[^"]*(?:passw|token|secret|authorization|cookie)[^"]*"\s*:\s*)("(?:[^"\\]|\\.)*(?:"|\\?$)|[^,}\]\s]+)`)
+// değer (sonu kesilmiş olabilir) ya da tırnaksız bir değer. Kaçış içeren bir anahtar (\) hassas sayılır: çözülmeden
+// adı bilinemez ("pass\u0077ord" da "password"dür).
+var sensitiveJSONValue = regexp.MustCompile(`(?i)("[^"]*(?:passw|token|secret|authorization|cookie|\\)[^"]*"\s*:\s*)("(?:[^"\\]|\\.)*(?:"|\\?$)|[^,}\]\s]+)`)
 
 // bodyAttrs, bir gövdeyi maskeli olarak <prefix>_body (ve kesildiyse <prefix>_body_truncated) alanlarına çevirir.
 func bodyAttrs(prefix string, body []byte, truncated bool, h http.Header) []slog.Attr {

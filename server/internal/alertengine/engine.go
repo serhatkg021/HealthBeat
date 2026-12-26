@@ -12,6 +12,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -359,6 +361,21 @@ func expectedMounts(st *hostState, allMounts bool, selection []string) map[strin
 		expected[m] = struct{}{}
 	}
 	return expected
+}
+
+// WatchedMounts, raporlanmazsa disk_missing alert'i açılacak mount'lardır (bkz. expectedMounts). Okunamazsa boş döner.
+func (e *Engine) WatchedMounts(ctx context.Context, hostID, orgID uuid.UUID) []string {
+	thresholds, err := e.thresholds.ResolveHost(ctx, hostID, orgID)
+	if err != nil {
+		slog.ErrorContext(ctx, "alert engine: resolve thresholds", "host_id", hostID.String(), "err", err)
+		return nil
+	}
+	allMounts, selection, err := e.hosts.DiskAlertMounts(ctx, hostID)
+	if err != nil {
+		slog.ErrorContext(ctx, "alert engine: read disk alert mounts", "host_id", hostID.String(), "err", err)
+		return nil
+	}
+	return slices.Collect(maps.Keys(expectedMounts(&hostState{thresholds: thresholds}, allMounts, selection)))
 }
 
 // evaluateMissingMounts, son missingMountReports raporun hiçbirinde listelenmeyen beklenen bir

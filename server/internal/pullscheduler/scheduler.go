@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -77,12 +76,18 @@ func New(pool *pgxpool.Pool, engine *alertengine.Engine, box *secretbox.Box, roo
 		httpClient: &http.Client{
 			Timeout:   10 * time.Second,
 			Transport: &http.Transport{TLSClientConfig: tlsConfig},
+			// Agent yönlendirme yapmaz; izlemek, ele geçirilmiş bir makinenin server'a başka adreslere istek
+			// attırmasına izin verirdi. 3xx yanıtı bu yüzden hata sayılır.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		verifiesTLS: rootCAs != nil,
 		lastPolled:  map[uuid.UUID]time.Time{},
 		inFlight:    map[uuid.UUID]struct{}{},
 	}
 }
+
+// VerifiesTLS, sorgulanan host'ların sertifikalarının doğrulanıp doğrulanmadığıdır.
+func (s *Scheduler) VerifiesTLS() bool { return s.verifiesTLS }
 
 func (s *Scheduler) Run(ctx context.Context) {
 	if s.verifiesTLS {
@@ -162,7 +167,11 @@ func (s *Scheduler) pollOne(ctx context.Context, c store.PullHostInfo) {
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	url := fmt.Sprintf("https://%s:%d%s", c.IP, c.PullPort, c.PullEndpoint)
+	url, err := model.PullURL(c.IP, c.PullPort, c.PullEndpoint)
+	if err != nil {
+		slog.ErrorContext(ctx, "pull scheduler: host has an unusable pull address and is not polled; delete it and add it again with a valid IP and an endpoint that starts with /", "host_id", c.ID.String(), "err", err)
+		return
+	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
 	if err != nil {
 		slog.ErrorContext(ctx, "pull scheduler: build request", "host_id", c.ID.String(), "err", err)

@@ -43,6 +43,18 @@ func (s *Audit) Write(ctx context.Context, actorUserID *uuid.UUID, actorEmail, a
 	return err
 }
 
+// LoggedInFrom, email hesabına network'ten ("85.1.1.1" ya da "2001:db8::/64") since'ten beri başarıyla giriş yapılıp
+// yapılmadığını söyler.
+func (s *Audit) LoggedInFrom(ctx context.Context, email, network string, since time.Time) (bool, error) {
+	var found bool
+	err := s.pool.QueryRow(ctx,
+		`SELECT EXISTS (
+		     SELECT 1 FROM audit_logs a JOIN users u ON u.id = a.user_id
+		     WHERE u.email = lower($1) AND a.action = 'auth.login' AND a.ip <<= $2::text::inet AND a.created_at >= $3)`,
+		email, network, since).Scan(&found)
+	return found, err
+}
+
 // AuditCursor, (created_at DESC, id DESC) sıralamasında bir keyset konumudur.
 type AuditCursor struct {
 	CreatedAt time.Time

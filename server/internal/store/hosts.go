@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -533,12 +534,16 @@ func (s *Hosts) SystemState(ctx context.Context, id uuid.UUID) (*model.SystemSta
 // çevrimiçi host'ları döndürür — offline monitor'ün girdisi. Hiç rapor vermemiş host'lar
 // (last_seen IS NULL, varsayılan olarak hâlâ 'offline') dahil değildir: yalnızca çevrimiçi
 // olup sessizleşmiş bir host için host_offline üretilir, hiç kurulmamış olan için değil.
-func (s *Hosts) ListStale(ctx context.Context, graceMultiplier int) ([]model.Host, error) {
+//
+// watching, server'ın raporları kesintisiz alabildiği süredir. Host'un tanınan süresi bundan uzunsa listelenmez: server
+// kapalıyken gelemeyen raporların sorumlusu host değildir.
+func (s *Hosts) ListStale(ctx context.Context, graceMultiplier int, watching time.Duration) ([]model.Host, error) {
 	rows, err := s.pool.Query(ctx,
 		hostSelect+`
 		 WHERE s.status = 'online'
-		   AND s.last_seen < now() - (h.interval_seconds * $1 || ' seconds')::interval`,
-		graceMultiplier,
+		   AND s.last_seen < now() - (h.interval_seconds::bigint * $1 || ' seconds')::interval
+		   AND h.interval_seconds::bigint * $1 <= $2::bigint`,
+		graceMultiplier, int64(watching/time.Second),
 	)
 	if err != nil {
 		return nil, err
