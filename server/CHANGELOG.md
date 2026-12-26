@@ -54,6 +54,9 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 ### İç değişiklikler (davranış değişmedi)
 - Hesap başına giriş sınırı testi yavaş makinelerde düşmüyor.
 - Bağımlılıklar güncellendi — `jwt` 5.4.0, `x/crypto` 0.62.0 (`x/text` 0.45.0).
+- Panel: bağımlılıklar güncellendi — `lucide-react` 1.95, `react-router-dom` 7.18.8, `recharts` 3.11.3,
+  `@fontsource-variable/inter` 5.3.2; geliştirme araçları `typescript` 7.1.2, `oxlint` 1.99, `@vitejs/plugin-react` 6.4,
+  `@types/node` 24.19.5, `@types/react` 19.3.4.
 
 ## [2.3.0] - 2026-11-29
 
