@@ -228,9 +228,10 @@ export const hostsApi = {
     apiRequest<Host>(`/api/v1/hosts/${id}`, { method: 'PUT', body: patch }),
   remove: (id: string) => apiRequest<void>(`/api/v1/hosts/${id}`, { method: 'DELETE' }),
   rotateCredentials: (id: string) => apiRequest<Host>(`/api/v1/hosts/${id}/rotate-credentials`, { method: 'POST' }),
-  // Geçmiş grafiği ("Detay"): aralıktaki ham satırların tamamı (ortalanmaz/kovalanmaz).
-  metrics: (id: string, from?: string, to?: string) =>
-    apiRequest<MetricPoint[]>(`/api/v1/hosts/${id}/metrics`, { query: { from, to } }),
+  // Geçmiş grafikleri: en çok `points` nokta. Aralıkta daha çok satır varsa server zaman dilimlerinin en düşük ve en
+  // yüksek değerlerini döner (ortalama yok), değilse ham satırları.
+  metrics: (id: string, from: string, to: string, points: number) =>
+    apiRequest<MetricPoint[]>(`/api/v1/hosts/${id}/metrics`, { query: { from, to, points: String(points) } }),
   // "Genel" sekmesindeki anlık kartlar: yalnızca en son ham örnek. Sunucu hiç rapor vermediyse null (204).
   latestMetric: async (id: string): Promise<MetricPoint | null> =>
     (await apiRequest<MetricPoint | undefined>(`/api/v1/hosts/${id}/metrics/latest`)) ?? null,

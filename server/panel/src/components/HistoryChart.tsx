@@ -17,6 +17,7 @@ export interface Series {
 // sınırı (verilen ya da verinin en büyüğü) yuvarlak bir değere çekilir ve etiketler eşit aralıklıdır (niceAxis). Seri
 // açıklaması grafiğin altında HTML'dir: grafiğin içinde olsaydı üzerine gelmek araç ipucunu açık bırakıyordu. Eşik
 // çizgileri (references) kesikli çizilir; ölçeğin üstünde kalan eşik ölçeği büyütmez, grafiğin altında yazıyla belirtilir.
+// Çizgi animasyonu kapalıdır: uzun aralıkta grafik, animasyon bitene kadar boş görünüyordu.
 export function HistoryChart({
   loading,
   rows,
@@ -102,7 +103,7 @@ export function HistoryChart({
             />
           ))}
           {series.map((s) => (
-            <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+            <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />
           ))}
         </LineChart>
       </ResponsiveContainer>

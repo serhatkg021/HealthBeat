@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Gauge, HardDrive, Layers, Network, Thermometer } from 'lucide-react'
 import { alertsApi, hostsApi } from '../api/endpoints'
@@ -14,7 +14,7 @@ import { useNow } from '../components/useNow'
 import { supportsHardwareSummary } from './agentStatus'
 import { healthEmptyText, supportsHealth } from './inventory'
 import { diskLayout } from './diskLayout'
-import { RANGES, toInputValue, type RangeKey } from './metricHistory'
+import { MAX_POINTS, RANGES, toInputValue, type RangeKey } from './metricHistory'
 import { parseInputValue } from './datetime'
 import { busiestDisk, busiestInterface, ioDisks, netInterfaces } from './perfSeries'
 import {
@@ -110,17 +110,22 @@ export function HostPerformance({ host, latest, thresholds }: { host: Host; late
     )
   }
 
+  // Son istek: aralık yanıt gelmeden değişirse geç gelen eski yanıt yeni aralığın verisini ezmesin.
+  const lastLoad = useRef(0)
+
   function load(from: Date, to: Date) {
+    const id = ++lastLoad.current
+    const current = () => id === lastLoad.current
     setFromInput(toInputValue(from))
     setToInput(toInputValue(to))
     setRange({ start: from.getTime(), end: to.getTime() })
     setLoading(true)
     setError(null)
     hostsApi
-      .metrics(host.id, from.toISOString(), to.toISOString())
-      .then(setPoints)
-      .catch((err) => setError(err instanceof Error ? err.message : 'metrikler yüklenemedi'))
-      .finally(() => setLoading(false))
+      .metrics(host.id, from.toISOString(), to.toISOString(), MAX_POINTS)
+      .then((p) => current() && setPoints(p))
+      .catch((err) => current() && setError(err instanceof Error ? err.message : 'metrikler yüklenemedi'))
+      .finally(() => current() && setLoading(false))
   }
 
   useEffect(() => {

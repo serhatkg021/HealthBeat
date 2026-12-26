@@ -2,20 +2,28 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
+	"healthbeat-server/internal/downsample"
 	"healthbeat-server/internal/model"
 	"healthbeat-server/internal/store"
 )
 
 // handleGetHostMetrics, panelin host detay sayfasını besler: "Genel" sekmesindeki anlık kartlar
 // dizinin son elemanını kullanır, geçmiş grafiği tüm diziyi (bkz. docs/MIMARI.md bölüm 7:
-// GET /hosts/:id/metrics?from=&to=). Yanıt her zaman ham satırlardır, ortalanmaz/kovalanmaz.
+// GET /hosts/:id/metrics?from=&to=&points=). points yoksa yanıt aralıktaki ham satırların tamamıdır. points verilirse en
+// çok o kadar nokta döner: aralıktaki satırlar daha çoksa zaman dilimlerinin en düşük ve en yüksek değerleri (bkz.
+// downsample), değilse yine ham satırlar. Değerler hiçbir durumda ortalanmaz.
 func (d *Deps) handleGetHostMetrics(w http.ResponseWriter, r *http.Request) error {
 	fail := failWith("metrikler alınamadı")
 	host, err := d.viewableHost(r, "get host metrics", fail)
@@ -41,6 +49,18 @@ func (d *Deps) handleGetHostMetrics(w http.ResponseWriter, r *http.Request) erro
 	}
 	if from.After(to) {
 		return badRequest("from, to'dan önce olmalı")
+	}
+	if v := r.URL.Query().Get("points"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 2 || n > maxMetricPoints {
+			return badRequest(fmt.Sprintf("points 2 ile %d arasında bir tam sayı olmalı", maxMetricPoints))
+		}
+		points, err := d.reducedMetrics(r.Context(), host.ID, from, to, n)
+		if err != nil {
+			return fail("get host metrics", err)
+		}
+		writeJSON(w, http.StatusOK, points)
+		return nil
 	}
 
 	// Yanıt grup grup yazılır: geniş bir aralık (yüz binlerce satır) belleğe bütünüyle alınmaz.
@@ -80,6 +100,34 @@ func (d *Deps) handleGetHostMetrics(w http.ResponseWriter, r *http.Request) erro
 		_, _ = io.WriteString(w, "]\n")
 	}
 	return nil
+}
+
+// maxMetricPoints, points'in üst sınırıdır: seyreltilmiş yanıt bellekte kurulur.
+const maxMetricPoints = 5000
+
+// reducedMetrics, aralığı en çok n noktaya indirir. Satırlar grup grup okunur; bellekte yalnızca sonuç durur.
+func (d *Deps) reducedMetrics(ctx context.Context, hostID uuid.UUID, from, to time.Time, n int) ([]model.MetricPoint, error) {
+	end := to
+	if now := time.Now(); end.After(now) {
+		end = now // ileri bir "to" dilimleri boş geleceğe yaymasın
+	}
+	reducer := downsample.New(end, n)
+	err := d.metrics.EachBatchInRange(ctx, hostID, from, to, func(points []model.MetricPoint) error {
+		for _, p := range points {
+			if err := reducer.Add(p); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	points, err := reducer.Points()
+	if points == nil {
+		points = []model.MetricPoint{}
+	}
+	return points, err
 }
 
 // handleGetHostLatestMetric, host'ın en son ham metrik örneğini döndürür; panelin "Genel" sekmesindeki anlık kartlar

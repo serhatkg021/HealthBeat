@@ -1059,7 +1059,7 @@ func TestSoleSuperAdminCannotLockTheSystemOut(t *testing.T) {
 	a.expect(409, "PUT", "/api/v1/users/"+backupID.String(), backup, map[string]any{"role": "org_admin"}, nil)
 }
 
-// /metrics hiçbir zaman kovalamaz/ortalamaz ve yanıtı sınırlamaz: aralıktaki her ham satır döner.
+// points verilmediğinde /metrics kovalamaz ve yanıtı sınırlamaz: aralıktaki her ham satır döner.
 func TestMetricsEndpointReturnsEveryRawSample(t *testing.T) {
 	a := newAPI(t)
 	root, _ := a.login("root@x.test", "super_admin")
@@ -1076,6 +1076,58 @@ func TestMetricsEndpointReturnsEveryRawSample(t *testing.T) {
 	a.expect(200, "GET", path, root, nil, &pts)
 	if len(pts) != 5000 {
 		t.Fatalf("%d points, want all 5,000 raw samples (no bucketing/bound)", len(pts))
+	}
+}
+
+// points uzun aralığı seyreltir: en çok o kadar nokta döner ve tek raporluk tepe noktası kaybolmaz. Satır sayısı sınırı
+// aşmıyorsa ham satırlar döner.
+func TestMetricsEndpointReducesToPoints(t *testing.T) {
+	a := newAPI(t)
+	root, _ := a.login("root@x.test", "super_admin")
+	c := a.createPushHost(root, a.createOrg(root, "o"), "c")
+	path := "/api/v1/hosts/" + c.ID.String() + "/metrics?from=2020-01-01T00:00:00Z"
+
+	type point struct {
+		CPU   float64 `json:"cpu_usage_pct"`
+		NetIO []struct {
+			RxErrors int `json:"rx_errors"`
+		} `json:"net_io"`
+	}
+	var pts []point
+	a.expect(200, "GET", path+"&points=100", root, nil, &pts)
+	if pts == nil || len(pts) != 0 {
+		t.Fatalf("empty range = %v, want []", pts)
+	}
+
+	// 5000 satır (birkaç okuma grubu); 1234. satır bir tepe noktası, her satırda bir hata.
+	if _, err := a.pool.Exec(context.Background(),
+		`INSERT INTO metrics (host_id, recorded_at, cpu_usage_pct, ram_usage_pct, disk_json, net_io_json)
+		 SELECT $1, now() - (g || ' seconds')::interval, CASE g WHEN 1234 THEN 99 ELSE 10 END, 20, '[]'::jsonb,
+		        '[{"interface": "eth0", "rx_bps": 1, "tx_bps": 1, "rx_errors": 1}]'::jsonb
+		 FROM generate_series(1, 5000) g`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.expect(200, "GET", path+"&points=100", root, nil, &pts)
+	if len(pts) > 100 || len(pts) < 90 {
+		t.Fatalf("%d points, want close to and at most 100", len(pts))
+	}
+	maxCPU, rxErrors := 0.0, 0
+	for _, p := range pts {
+		maxCPU = max(maxCPU, p.CPU)
+		rxErrors += p.NetIO[0].RxErrors
+	}
+	if maxCPU != 99 || rxErrors != 5000 {
+		t.Fatalf("max cpu = %v, rx errors = %d; want 99 and 5000", maxCPU, rxErrors)
+	}
+
+	pts = nil
+	a.expect(200, "GET", path+"&points=5000", root, nil, &pts)
+	if len(pts) != 5000 {
+		t.Fatalf("%d points, want all 5,000 raw samples (within the limit)", len(pts))
+	}
+
+	for _, bad := range []string{"1", "5001", "-5", "abc", "1.5"} {
+		a.expect(400, "GET", path+"&points="+bad, root, nil, nil)
 	}
 }
 

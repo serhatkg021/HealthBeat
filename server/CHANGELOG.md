@@ -17,6 +17,7 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   ayarlarında uyarı gösterilir.
 - API yanıtlarında `X-Content-Type-Options` ve `Strict-Transport-Security` başlıkları.
 - `SECURITY.md` (açık bildirme) ve `docs/DEPLOYMENT.md`'de kapasite ve disk tablosu.
+- Panel: performans grafiklerinde "Son 30 gün" aralığı.
 
 ### Değişti
 - `docker-compose.yml`: server ve panel container'ları ek Linux yetkileri olmadan çalışır, server'ın dosya sistemi salt
@@ -50,6 +51,9 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - İmajlar derlenirken taban imajın işletim sistemi paketleri güncelleniyor (`apk upgrade`): önceden yayımlanan imajlar,
   taban imajda düzeltmesi hazır olan açıkları taşıyabiliyordu.
 - Panel: `vite` ve `es-toolkit` güncellendi (bilinen güvenlik açıkları; `npm audit` temiz).
+- Panel: uzun aralıkta (7 gün ve üstü) performans grafikleri tarayıcıyı kilitlemiyor. `GET /hosts/:id/metrics` isteğe
+  bağlı `points` alıyor: aralık zaman dilimlerine bölünüyor, her dilimin en düşük ve en yüksek değeri dönüyor.
+- Panel: grafik aralığı hızlı değiştirilince geç gelen eski yanıt yeni aralığın verisini ezmiyor.
 
 ### İç değişiklikler (davranış değişmedi)
 - Hesap başına giriş sınırı testi yavaş makinelerde düşmüyor.

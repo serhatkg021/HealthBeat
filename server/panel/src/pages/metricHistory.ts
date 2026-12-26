@@ -3,14 +3,19 @@
 import type { MetricPoint } from '../types/api'
 import { formatDateTime, formatTime, inputValue } from './datetime.ts'
 
-export type RangeKey = '1h' | '6h' | '24h' | '7d'
+export type RangeKey = '1h' | '6h' | '24h' | '7d' | '30d'
 
 export const RANGES: { key: RangeKey; label: string; hours: number }[] = [
   { key: '1h', label: 'Son 1 saat', hours: 1 },
   { key: '6h', label: 'Son 6 saat', hours: 6 },
   { key: '24h', label: 'Son 24 saat', hours: 24 },
   { key: '7d', label: 'Son 7 gün', hours: 24 * 7 },
+  { key: '30d', label: 'Son 30 gün', hours: 24 * 30 },
 ]
+
+// Bir istekte istenen en çok nokta. Grafikler birkaç yüz piksel geniştir; daha çoğu görünmez ama her grafik hepsini çizer
+// (7 günün 20 bin ham satırı tarayıcıyı kilitliyordu). 30 sn'de bir raporda 1 ve 6 saat ham kalır.
+export const MAX_POINTS = 1200
 
 // Grafikte en çok bu kadar mount çizilir (renkler ayırt edilebilir kalsın diye).
 export const MAX_DISK_SERIES = 8

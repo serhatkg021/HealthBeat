@@ -4,7 +4,11 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-25 — **Sertleştirme ve belgeler**: API yanıtlarına güvenlik başlıkları, compose'da server ve
+**Son güncelleme:** 2026-12-26 — **Uzun aralıkta grafikler** (server ve panel): `/metrics` isteğe bağlı `points` ile
+dilim başına en düşük ve en yüksek değeri dönüyor, panel 1200 nokta istiyor; "Son 30 gün" eklendi, çizgi animasyonu
+kapandı. Migration yok. healthbeat-dev'de 30 günlük veriyle denendi. Çok uzun aralıkta (ör. 1 yıl) server bütün
+satırları okuduğu için yanıt yavaş kalıyor; 10 sn'lik rapor aralığında denenmedi.
+Önceki: 2026-12-25 — **Sertleştirme ve belgeler**: API yanıtlarına güvenlik başlıkları, compose'da server ve
 panel için kısıtlı container (`cap_drop`, `no-new-privileges`; server salt okunur dosya sistemi), panelde doğrulanmayan
 pull sertifikası uyarısı, `SECURITY.md`, kapasite tablosu. GitHub'da "Private vulnerability reporting" açılmalı
 (Settings → Security).
