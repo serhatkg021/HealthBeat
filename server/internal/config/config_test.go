@@ -246,3 +246,30 @@ func TestLoadReportsObsoleteVars(t *testing.T) {
 		t.Fatalf("obsolete = %v, want METRICS_RETENTION_DAYS,LOG_LEVEL,SMTP_HOST", cfg.Obsolete)
 	}
 }
+
+func TestLoadPanelListener(t *testing.T) {
+	setRequired(t)
+	cfg, err := Load()
+	if err != nil || cfg.PanelHTTPAddr != "" || cfg.PublicPanelAPI {
+		t.Fatalf("default: addr=%q public=%v err=%v, want a single listener", cfg.PanelHTTPAddr, cfg.PublicPanelAPI, err)
+	}
+
+	t.Setenv("PANEL_HTTP_ADDR", " :8444 ")
+	t.Setenv("PUBLIC_PANEL_API", "true")
+	if cfg, err = Load(); err != nil || cfg.PanelHTTPAddr != ":8444" || !cfg.PublicPanelAPI {
+		t.Fatalf("set: %+v, %v", cfg, err)
+	}
+
+	t.Setenv("PUBLIC_PANEL_API", "maybe")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PUBLIC_PANEL_API") {
+		t.Fatalf("bad PUBLIC_PANEL_API: err=%v", err)
+	}
+	t.Setenv("PUBLIC_PANEL_API", "") // compose boş geçirir
+
+	for _, bad := range []string{"8444", "localhost", ":", ":8443"} { // sonuncusu HTTP_ADDR'nin varsayılanı
+		t.Setenv("PANEL_HTTP_ADDR", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PANEL_HTTP_ADDR") {
+			t.Errorf("PANEL_HTTP_ADDR=%q: err=%v, want it rejected", bad, err)
+		}
+	}
+}

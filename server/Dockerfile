@@ -25,6 +25,7 @@ RUN apk upgrade --no-cache \
  && install -d -o 10001 -g 10001 -m 750 /var/log/healthbeat /var/lib/healthbeat/agent-packages
 COPY --from=build /out/healthbeat-server /usr/local/bin/healthbeat-server
 USER 10001:10001
+# Panel API'lerinin iç portu (PANEL_HTTP_ADDR, compose'da 8444) bilerek yazılmaz: `docker run -P` onu da yayınlardı.
 EXPOSE 8443
 # Sağlık kontrolünü binary'nin kendisi yapar (HTTP_ADDR'deki porta, container'ın içinden): wget kullanılmaz, çünkü
 # busybox wget'in TLS için açtığı ssl_client PID 1'e (server) kalıp zombi olarak birikiyordu.

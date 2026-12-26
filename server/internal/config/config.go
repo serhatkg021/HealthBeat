@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -18,8 +19,14 @@ import (
 )
 
 type Config struct {
-	DatabaseURL      string
-	HTTPAddr         string
+	DatabaseURL string
+	HTTPAddr    string
+	// PanelHTTPAddr (PANEL_HTTP_ADDR), API'nin tamamını sunan ikinci dinleme adresidir. Ayarlıysa HTTPAddr yalnızca
+	// agent'ların rotalarını sunar: panel API'leri dışarıya açık porttan erişilemez. Boş = her şey HTTPAddr'de.
+	PanelHTTPAddr string
+	// PublicPanelAPI (PUBLIC_PANEL_API), PanelHTTPAddr ayarlıyken de panel API'lerini HTTPAddr'de açık tutar: panel ayrı
+	// bir origin'deyse tarayıcı API'ye doğrudan o porttan gider.
+	PublicPanelAPI   bool
 	TLSCertFile      string
 	TLSKeyFile       string
 	JWTAccessSecret  []byte
@@ -117,6 +124,20 @@ func Load() (*Config, error) {
 
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing required env vars: %s", strings.Join(missing, ", "))
+	}
+
+	cfg.PanelHTTPAddr = strings.TrimSpace(os.Getenv("PANEL_HTTP_ADDR"))
+	if cfg.PanelHTTPAddr != "" {
+		if _, port, err := net.SplitHostPort(cfg.PanelHTTPAddr); err != nil || port == "" {
+			return nil, fmt.Errorf("invalid PANEL_HTTP_ADDR: %q is not host:port (e.g. :8444)", cfg.PanelHTTPAddr)
+		}
+		if cfg.PanelHTTPAddr == cfg.HTTPAddr {
+			return nil, fmt.Errorf("invalid PANEL_HTTP_ADDR: must differ from HTTP_ADDR (%s)", cfg.HTTPAddr)
+		}
+	}
+	var err error
+	if cfg.PublicPanelAPI, err = getBoolDefault("PUBLIC_PANEL_API", false); err != nil {
+		return nil, err
 	}
 
 	if err := validateJWTSecrets(cfg.JWTAccessSecret, cfg.JWTRefreshSecret); err != nil {

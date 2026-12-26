@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -158,22 +160,29 @@ func main() {
 	deps.SetLogFiles(logFile)
 	deps.SetAgentPackagesDir(openAgentPackagesDir(cfg))
 
-	srv := httpapi.NewServer(cfg.HTTPAddr, httpapi.WithCORS(deps.Router(), cfg.CORSAllowedOrigins), certs.TLSConfig())
-
-	serverErr := make(chan error, 1)
-	go func() {
-		slog.Info("HealthBeat server listening (TLS)", "addr", cfg.HTTPAddr, "version", version.Version, "log_level", logLevel.Level().String(), "log_format", cfg.LogFormat)
-		serverErr <- srv.ListenAndServeTLS("", "") // sertifikalar TLSConfig.GetCertificate'ten gelir
-	}()
+	servers := newServers(cfg, deps, certs.TLSConfig())
+	serverErr := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() {
+			slog.Info("HealthBeat server listening (TLS)", "addr", s.http.Addr, "serves", s.serves, "version", version.Version, "log_level", logLevel.Level().String(), "log_format", cfg.LogFormat)
+			serverErr <- s.http.ListenAndServeTLS("", "") // sertifikalar TLSConfig.GetCertificate'ten gelir
+		}()
+	}
 
 	select {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			slog.Warn("server shutdown", "err", err)
+		var closing sync.WaitGroup
+		for _, s := range servers {
+			closing.Go(func() {
+				if err := s.http.Shutdown(shutdownCtx); err != nil {
+					slog.Warn("server shutdown", "addr", s.http.Addr, "err", err)
+				}
+			})
 		}
+		closing.Wait()
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			fatal("server", err)
@@ -182,6 +191,26 @@ func main() {
 	stop()
 	stopBackground(background, alertEngine, deps)
 	// Veritabanı havuzu defer'le, bundan sonra kapanır.
+}
+
+// listener, bir dinleme adresi ve sunduğu rotalardır (serves yalnızca log içindir).
+type listener struct {
+	http   *http.Server
+	serves string
+}
+
+// newServers dinleme adreslerini kurar. PANEL_HTTP_ADDR boşken tek adres her şeyi sunar. Ayarlıyken API'nin tamamı ona
+// taşınır ve HTTP_ADDR yalnızca agent'lara kalır; PUBLIC_PANEL_API=true bu kısıtı kaldırır.
+func newServers(cfg *config.Config, deps *httpapi.Deps, tlsConfig *tls.Config) []listener {
+	full := httpapi.WithCORS(deps.Router(), cfg.CORSAllowedOrigins)
+	public := listener{httpapi.NewServer(cfg.HTTPAddr, full, tlsConfig), "agents and panel API"}
+	if cfg.PanelHTTPAddr == "" {
+		return []listener{public}
+	}
+	if !cfg.PublicPanelAPI {
+		public = listener{httpapi.NewServer(cfg.HTTPAddr, deps.AgentRouter(), tlsConfig), "agents only"}
+	}
+	return []listener{public, {httpapi.NewServer(cfg.PanelHTTPAddr, full, tlsConfig), "agents and panel API"}}
 }
 
 // Kapanış süreleri: arka plan işlerinin durması ve teslim zamanı gelmiş bildirimlerin gönderilmesi için. HTTP'nin 5

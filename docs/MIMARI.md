@@ -204,7 +204,8 @@ flowchart TD
 
 ## 7. API sözleşmeleri
 
-Tam liste `server/internal/httpapi/router.go`'dadır; özet:
+Tam liste `server/internal/httpapi/router.go`'dadır; özet (ilk iki grup ve sağlık adresleri dışarıya açık portta, panel grubu
+Docker Compose'da yalnızca iç portta sunulur; bkz. `docs/DEPLOYMENT.md`, "Agent ve panel portları"):
 
 ```
 # agent -> server (push)

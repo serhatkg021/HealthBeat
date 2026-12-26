@@ -2,14 +2,45 @@ package httpapi
 
 import "net/http"
 
+// Router, API'nin tamamıdır: agent'ların ve panelin rotaları.
 func (d *Deps) Router() http.Handler {
 	mux := http.NewServeMux()
+	d.healthRoutes(mux)
+	d.agentRoutes(mux)
+	d.panelRoutes(mux)
+	return d.middleware(mux)
+}
 
+// AgentRouter yalnızca agent'ların ihtiyaç duyduğu rotalardır; panelinkiler 404'tür. PANEL_HTTP_ADDR ayarlıyken dışarıya
+// açık port bunu sunar (bkz. docs/DEPLOYMENT.md, "Agent ve panel portları").
+func (d *Deps) AgentRouter() http.Handler {
+	mux := http.NewServeMux()
+	d.healthRoutes(mux)
+	d.agentRoutes(mux)
+	return d.middleware(mux)
+}
+
+// middleware, dıştan içe: istek kimliği → istemci IP'si → istek logu (panic kurtarma ve hata ayrıntısı dahil) → rotalar.
+func (d *Deps) middleware(routes http.Handler) http.Handler {
+	return withSecurityHeaders(withRequestID(d.resolveClientIP(d.requestLog(routes))))
+}
+
+func (d *Deps) healthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /readyz", handle(d.handleReadyz))
+}
 
+// agentRoutes dışarıya açık porttan her zaman erişilir: buraya yalnızca agent'ların (ya da agent kuran makinelerin)
+// çağırdığı rotalar eklenir.
+func (d *Deps) agentRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/metrics", d.requireHostAuth(handle(d.handleIngestMetrics)))
+	// Agent paketi indirme, kimlik doğrulamasız. Yönetimi panelRoutes'tadır; bkz. agent_package_handlers.go.
+	mux.HandleFunc("GET "+AgentDownloadPath+"{version}/{filename}", d.handleAgentDownload)
+}
+
+func (d *Deps) panelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/login", handle(d.handleLogin))
 	mux.HandleFunc("POST /api/v1/auth/refresh", handle(d.handleRefresh))
 	mux.HandleFunc("POST /api/v1/auth/logout", handle(d.handleLogout))
@@ -89,8 +120,6 @@ func (d *Deps) Router() http.Handler {
 	mux.HandleFunc("POST /api/v1/hosts/{id}/rotate-credentials", d.requirePermission("host.update", handle(d.handleRotateHostCredentials)))
 	mux.HandleFunc("GET /api/v1/organizations/{id}/hosts", d.requirePermission("host.view", handle(d.handleListOrganizationHosts)))
 
-	mux.HandleFunc("POST /api/v1/metrics", d.requireHostAuth(handle(d.handleIngestMetrics)))
-
 	mux.HandleFunc("GET /api/v1/thresholds", d.requirePermission("threshold.view", handle(d.handleListThresholds)))
 	mux.HandleFunc("POST /api/v1/thresholds", d.requirePermission("threshold.edit", handle(d.handleCreateThreshold)))
 	mux.HandleFunc("GET /api/v1/thresholds/{id}", d.requirePermission("threshold.view", handle(d.handleGetThreshold)))
@@ -125,18 +154,14 @@ func (d *Deps) Router() http.Handler {
 	mux.HandleFunc("GET /api/v1/system/logs/entries", d.requirePermission("system.logs.view", handle(d.handleLogEntries)))
 	mux.HandleFunc("GET /api/v1/system/logs/download", d.requirePermission("system.logs.view", handle(d.handleLogDownload)))
 
-	// Agent paketleri: yönetim panelden, indirme kimlik doğrulamasız. Bkz. agent_package_handlers.go.
+	// Agent paketlerinin yönetimi (indirme agentRoutes'ta): bkz. agent_package_handlers.go.
 	mux.HandleFunc("GET /api/v1/agent-packages", d.requirePermission("agent.package.manage", handle(d.handleListAgentPackages)))
 	mux.HandleFunc("POST /api/v1/agent-packages", d.requirePermission("agent.package.manage", handle(d.handleUploadAgentPackage)))
 	mux.HandleFunc("DELETE /api/v1/agent-packages/{id}", d.requirePermission("agent.package.manage", handle(d.handleDeleteAgentPackage)))
 	mux.HandleFunc("GET /api/v1/agent-packages/{id}/downloads", d.requirePermission("agent.package.manage", handle(d.handleListAgentPackageDownloads)))
-	mux.HandleFunc("GET "+AgentDownloadPath+"{version}/{filename}", d.handleAgentDownload)
 
 	mux.HandleFunc("GET /api/v1/dashboard/summary", d.requirePermission("dashboard.view", handle(d.handleDashboardSummary)))
 	mux.HandleFunc("GET /api/v1/dashboard/overview", d.requirePermission("dashboard.view", handle(d.handleDashboardOverview)))
-
-	// Dıştan içe: istek kimliği → istemci IP'si → istek logu (panic kurtarma ve hata ayrıntısı dahil) → rotalar.
-	return withSecurityHeaders(withRequestID(d.resolveClientIP(d.requestLog(mux))))
 }
 
 // withSecurityHeaders, her yanıta tarayıcı güvenlik başlıklarını ekler: içerik türü tahmin edilmez ve bu adrese bundan

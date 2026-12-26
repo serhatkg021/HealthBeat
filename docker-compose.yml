@@ -96,6 +96,12 @@ services:
       # İlk süper admin (yalnızca hiç süper admin yokken uygulanır; ilk girişten sonra .env'den silinebilir).
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      # Panel API'leri yalnızca bu ikinci porttan sunulur; o port DIŞARIYA YAYINLANMAZ (aşağıdaki ports'a ekleme), panel
+      # container'ı ona iç ağdan bağlanır. Dışarıya açık API portu (HB_API_PORT) yalnızca agent'lara kalır. Boş = tek port.
+      PANEL_HTTP_ADDR: ${PANEL_HTTP_ADDR-:8444}
+      # true = panel API'leri dışarıya açık porttan da sunulur. Panel ayrı alan adındaysa (API_BASE_URL dolu) tarayıcı
+      # API'ye oradan gittiği için kendiliğinden true olur.
+      PUBLIC_PANEL_API: ${PUBLIC_PANEL_API-${API_BASE_URL:+true}}
       # Boş bırakılanlar server'ın varsayılanını kullanır.
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       # Panel /api/'yi server'a proxy'ler; server gerçek istemci IP'sini (hız sınırları, denetim kaydı) yalnızca
@@ -141,8 +147,8 @@ services:
       - ${HB_VOLUMES_DIR:+${HB_VOLUMES_DIR}/}agent-packages:/var/lib/healthbeat/agent-packages
     ports:
       # Push agent'lar buraya bağlanır; pull agent'lar ise server'dan onlara gider.
-      # Soldaki port .env'den gelir (HB_API_PORT); sağdaki 8443 container'ın içidir — panel ve sağlık
-      # denetimi server'a ondan bağlanır, değiştirme.
+      # Soldaki port .env'den gelir (HB_API_PORT); sağdaki 8443 container'ın içidir (sağlık denetimi de onu kullanır),
+      # değiştirme. Panelin kullandığı 8444 bilerek burada yoktur.
       - "${HB_API_BIND:-0.0.0.0}:${HB_API_PORT:-8443}:8443"
     # Server yetkisiz bir kullanıcıyla çalışır ve yalnızca yukarıdaki dizinlere yazar; geri kalan her şey kapalıdır.
     read_only: true
@@ -164,7 +170,7 @@ services:
       # Panel API'yi kendi origin'i üzerinden (/api/) kullanır: CORS ve sertifika onayı gerekmez.
       # Panel ile API'yi ayrı alan adlarında sunacaksan API_PROXY_URL'i boşaltıp API_BASE_URL ver.
       API_BASE_URL: ${API_BASE_URL:-}
-      API_PROXY_URL: ${API_PROXY_URL-https://server:8443}
+      API_PROXY_URL: ${API_PROXY_URL-https://server:8444}
       # Agent'ların bağlandığı API portu; panel agent paketlerinin indirme adresini bununla gösterir.
       HB_API_PORT: ${HB_API_PORT:-8443}
     volumes:

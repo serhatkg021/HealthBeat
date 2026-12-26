@@ -15,7 +15,8 @@ healthbeat/
 ## 1. Gereksinimler
 
 - Linux (amd64 ya da arm64), Docker Engine ve **Docker Compose v2.18 ya da üstü** (`docker compose version`), `openssl`.
-- Portlar: 443 (panel, kullanıcılar) ve 8443 (API, push agent'lar); değiştirmek için `.env`'de `HB_PANEL_PORT`, `HB_API_PORT`.
+- Portlar: 443 (panel, kullanıcılar) ve 8443 (yalnızca agent'lar); değiştirmek için `.env`'de `HB_PANEL_PORT`, `HB_API_PORT`.
+  Panele erişimi kısıtlamak için güvenlik duvarında panel portunu sınırla; panel API'leri de yalnızca o porttan sunulur.
 
 ## 2. Paketi doğrula
 
