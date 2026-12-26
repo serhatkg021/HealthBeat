@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_DISK_SERIES, cpuRamRows, diskMounts, diskRows, formatPoint, isLongSpan } from './metricHistory.ts'
+import { MAX_DISK_SERIES, MAX_POINTS, RANGES, cpuRamRows, diskMounts, diskRows, formatPoint, isLongSpan } from './metricHistory.ts'
 import type { MetricPoint } from '../types/api.ts'
 
 const point = (iso: string, cpu: number, ram: number, disks: [string, number][]): MetricPoint => ({
@@ -33,4 +33,10 @@ test('labels add the date only when the span is longer than a day', () => {
   assert.equal(formatPoint(ms, 2 * 24 * 60 * 60 * 1000), '05.10.2026 07:08:09')
   assert.equal(isLongSpan(24 * 60 * 60 * 1000), false)
   assert.equal(isLongSpan(24 * 60 * 60 * 1000 + 1), true)
+})
+
+test('presets go up to 30 days, and 1 and 6 hours stay raw at one report every 30 seconds', () => {
+  assert.deepEqual(RANGES.map((r) => r.hours), [1, 6, 24, 168, 720])
+  const reports = (hours: number) => (hours * 3600) / 30
+  assert.deepEqual(RANGES.filter((r) => reports(r.hours) <= MAX_POINTS).map((r) => r.key), ['1h', '6h'])
 })
