@@ -51,6 +51,9 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   taban imajda düzeltmesi hazır olan açıkları taşıyabiliyordu.
 - Panel: `vite` ve `es-toolkit` güncellendi (bilinen güvenlik açıkları; `npm audit` temiz).
 
+### İç değişiklikler (davranış değişmedi)
+- Hesap başına giriş sınırı testi yavaş makinelerde düşmüyor.
+
 ## [2.3.0] - 2026-11-29
 
 Agent paketlerinin server'dan dağıtıldığı sürüm; Go standart kütüphanesindeki iki güvenlik açığı da kapandı. Migration

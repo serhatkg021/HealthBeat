@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"healthbeat-server/internal/httpapi"
 	"healthbeat-server/internal/testdb"
@@ -71,22 +72,33 @@ func TestAccountLimitAcrossAddresses(t *testing.T) {
 		t.Fatalf("first login = %d", code)
 	}
 
-	for _, email := range []string{"u@x.test", "nobody@x.test"} {
-		for i := range 30 {
-			if code := a.loginFrom(fmt.Sprintf("203.0.113.%d:4000", i+1), email, "wrong-password-123"); code != http.StatusUnauthorized {
-				t.Fatalf("%s: attempt %d = %d, want 401", email, i+1, code)
+	// throttle, her denemesi yeni bir adresten gelen hatalı girişleri 429 gelene kadar sürdürür. Hak 30 saniyede bir dolduğu
+	// için yavaş bir makinede 30'dan birkaç fazla deneme geçebilir; üst sınır geçen süreden hesaplanır.
+	throttle := func(email string) {
+		t.Helper()
+		start := time.Now()
+		for tried := 0; ; tried++ {
+			code := a.loginFrom(fmt.Sprintf("203.0.113.%d:4000", tried+1), email, "wrong-password-123")
+			if code == http.StatusTooManyRequests && tried >= 30 {
+				return
+			}
+			if code != http.StatusUnauthorized {
+				t.Fatalf("%s: attempt %d = %d, want 401", email, tried+1, code)
+			}
+			if most := 30 + int(time.Since(start)/(30*time.Second)); tried+1 > most {
+				t.Fatalf("%s: %d attempts were let through, want at most %d", email, tried+1, most)
 			}
 		}
-		if code := a.loginFrom("203.0.113.200:4000", email, "wrong-password-123"); code != http.StatusTooManyRequests {
-			t.Fatalf("%s: attempt from a new address after 30 failures = %d, want 429", email, code)
-		}
 	}
+
+	throttle("u@x.test")
 	if code := a.loginFrom("203.0.113.201:4000", "u@x.test", password); code != http.StatusTooManyRequests {
 		t.Fatalf("right password from an unknown address = %d, want 429 while the account is throttled", code)
 	}
 	if code := a.loginFrom(home, "u@x.test", password); code != http.StatusOK {
 		t.Fatalf("login from the user's known address = %d, want 200", code)
 	}
+	throttle("nobody@x.test")
 }
 
 // Rol ve hesabın varlığı her istekte veritabanından okunur.
