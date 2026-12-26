@@ -195,9 +195,10 @@ python3 -c "import json;c=json.load(open('$CACONF'));assert c['ca_cert_file']=='
 grep -q '^  "insecure_skip_verify": false,$' "$CACONF" && pass || fail "ca_cert_file and insecure_skip_verify share a line: $(cat "$CACONF")"
 cmp -s "$WORK/ca.crt" "$ROOT/etc/healthbeat/ca.pem" && [[ "$(mode_of "$ROOT/etc/healthbeat/ca.pem")" == 644 ]] && pass || fail "CA certificate not installed as-is (mode $(mode_of "$ROOT/etc/healthbeat/ca.pem" 2>/dev/null))"
 
-# Kurucunun yapılandırdığı gerçek agent, CA imzalı server'a doğrulama AÇIKKEN push eder.
+# Kurucunun yapılandırdığı gerçek agent, CA imzalı server'a doğrulama AÇIKKEN push eder. Süre, agent'ın ilk raporda
+# yavaş kaynakları bekleyebildiği 3 sn'den belirgin biçimde uzun olmalı.
 sed "s#/etc/healthbeat#$ROOT/etc/healthbeat#g" "$CACONF" >"$WORK/ca-test.json"
-rm -f "$WORK/pushes.log"; timeout 3 "$BIN" -config "$WORK/ca-test.json" >"$WORK/ca-agent.log" 2>&1
+rm -f "$WORK/pushes.log"; timeout 9 "$BIN" -config "$WORK/ca-test.json" >"$WORK/ca-agent.log" 2>&1
 grep -q "Bearer $TOKEN" "$WORK/pushes.log" 2>/dev/null && pass || fail "the agent did not push to a server whose certificate is signed by the installed CA: $(head -3 "$WORK/ca-agent.log")"
 
 # Aynı server, ama agent'a CA verilmez: doğrulama başarısız olmalı ve hiçbir şey (token dahil) gönderilmemeli.
@@ -205,7 +206,7 @@ python3 - <<PY
 import json
 c = json.load(open("$WORK/ca-test.json")); c.pop("ca_cert_file"); json.dump(c, open("$WORK/noca-test.json", "w"))
 PY
-rm -f "$WORK/pushes.log"; timeout 3 "$BIN" -config "$WORK/noca-test.json" >"$WORK/noca-agent.log" 2>&1
+rm -f "$WORK/pushes.log"; timeout 9 "$BIN" -config "$WORK/noca-test.json" >"$WORK/noca-agent.log" 2>&1
 [[ ! -s "$WORK/pushes.log" ]] && grep -qi "certificate\|x509" "$WORK/noca-agent.log" && pass || fail "without the CA the agent should refuse the server (pushes: $(cat "$WORK/pushes.log" 2>/dev/null); log: $(head -2 "$WORK/noca-agent.log"))"
 kill "$TLSSRV" 2>/dev/null
 

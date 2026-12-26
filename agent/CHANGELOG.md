@@ -13,6 +13,9 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - Agent Go 1.27.5 ile derleniyor: Go 1.27.4 standart kütüphanesinde, agent'ın çağırdığı kodu etkileyen dört güvenlik
   açığı kapandı (`govulncheck` temiz).
 
+### İç değişiklikler (davranış değişmedi)
+- Kurulum betiği testi yavaş makinelerde kalmıyor (agent'a ilk rapor için daha uzun süre tanınıyor).
+
 ## [1.1.1] - 2026-11-29
 
 Düzeltme sürümü: yeni özellik yok, protokol 4 aynı; server uyumluluğu 1.1.0 ile aynıdır.

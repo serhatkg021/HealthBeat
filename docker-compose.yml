@@ -144,6 +144,12 @@ services:
       # Soldaki port .env'den gelir (HB_API_PORT); sağdaki 8443 container'ın içidir — panel ve sağlık
       # denetimi server'a ondan bağlanır, değiştirme.
       - "${HB_API_BIND:-0.0.0.0}:${HB_API_PORT:-8443}:8443"
+    # Server yetkisiz bir kullanıcıyla çalışır ve yalnızca yukarıdaki dizinlere yazar; geri kalan her şey kapalıdır.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     stop_grace_period: 20s # kapanış: HTTP (5 sn) + arka plan işleri (5 sn) + bekleyen e-postaların boşaltılması (10 sn)
 
   panel:
@@ -167,6 +173,9 @@ services:
     ports:
       # Soldaki port .env'den gelir (HB_PANEL_PORT); sağdaki 8443 container'ın içidir, değiştirme.
       - "${HB_PANEL_BIND:-0.0.0.0}:${HB_PANEL_PORT:-443}:8443"
+    # nginx açılışta kendi yapılandırmasını ve config.js'i yazdığı için dosya sistemi salt okunur değildir.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "--no-check-certificate", "https://127.0.0.1:8443/"]
       interval: 15s

@@ -37,22 +37,35 @@ func (req *loginRequest) Validate() error {
 
 func (d *Deps) handleLogin(w http.ResponseWriter, r *http.Request) error {
 	fail := failWith("giriş yapılamadı")
-	ip := remoteIP(r)
-	if rejectIfThrottled(w, d.loginFailures, ip) {
+	try, ok := beginAttempt(w, d.loginFailures, limitKey(r))
+	if !ok {
 		return nil
 	}
+	defer try.done()
 
 	req, err := bind[loginRequest](r)
 	if err != nil {
 		return err
 	}
-	// Bilinmeyen e-posta ve yanlış şifre aynı yanıtı alır ve kaynak IP'nin başarısızlık bütçesinden düşer.
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	// Hesap başına sınır, denemelerini çok sayıda IP'ye dağıtan birini yavaşlatır. Kayıtlı olmayan e-postalara da aynen
+	// uygulanır; böylece yanıt hesabın varlığını belli etmez.
+	account := &attempt{limiter: d.accountFailures, key: accountKey(email)}
+	if ok, retry := account.limiter.Allow(account.key); ok {
+		defer account.done()
+	} else if !d.knownLoginNetwork(r, email) {
+		writeTooManyRequests(w, retry)
+		return nil
+	}
+
+	// Bilinmeyen e-posta ve yanlış şifre aynı yanıtı alır; kaynak IP'nin ve hesabın başarısızlık bütçesinden düşer.
 	deny := func() error {
-		d.loginFailures.Allow(ip)
+		try.fail()
+		account.fail()
 		return newError(http.StatusUnauthorized, "e-posta veya şifre hatalı")
 	}
 
-	user, hash, err := d.users.GetByEmailWithHash(r.Context(), strings.ToLower(strings.TrimSpace(req.Email)))
+	user, hash, err := d.users.GetByEmailWithHash(r.Context(), email)
 	if errors.Is(err, store.ErrNotFound) {
 		authsvc.BurnPasswordCheck(req.Password) // yanlış şifreyle aynı maliyet
 		return deny()
@@ -82,6 +95,28 @@ func (d *Deps) handleLogin(w http.ResponseWriter, r *http.Request) error {
 	pair.User = &user
 	writeJSON(w, http.StatusOK, pair)
 	return nil
+}
+
+// knownNetworkWindow, bir ağın "bu hesabın bilinen ağı" sayılması için son başarılı girişin ne kadar yeni olması gerektiğidir.
+const knownNetworkWindow = 30 * 24 * time.Hour
+
+// knownLoginNetwork, hesaba yakın zamanda bu ağdan başarıyla girilip girilmediğini söyler. Böyle bir ağ hesap başına
+// sınırdan etkilenmez (IP başına sınır sürer): yoksa bir hesaba bilerek hatalı deneyen biri sahibini dışarıda bırakırdı.
+func (d *Deps) knownLoginNetwork(r *http.Request, email string) bool {
+	known, err := d.audit.LoggedInFrom(r.Context(), email, limitKey(r), time.Now().Add(-knownNetworkWindow))
+	if err != nil {
+		slog.ErrorContext(r.Context(), "login: look up known networks", "err", err)
+		return false
+	}
+	return known
+}
+
+// accountKey, hesap başına sınırın anahtarıdır; hiçbir hesaba ait olamayacak kadar uzun bir metin bellekte kırpılmış tutulur.
+func accountKey(email string) string {
+	if len(email) > maxForgotEmailLen {
+		return email[:maxForgotEmailLen]
+	}
+	return email
 }
 
 // issueTokenPair, bir access token ile yeni bir refresh token üretir ve ikincisini (jti ile)
@@ -140,10 +175,11 @@ const refreshTokenGrace = 10 * time.Second
 // algılanıp oturum ailesini öldürür.
 func (d *Deps) handleRefresh(w http.ResponseWriter, r *http.Request) error {
 	fail := failWith("token yenilenemedi")
-	ip := remoteIP(r)
-	if rejectIfThrottled(w, d.loginFailures, ip) {
+	try, ok := beginAttempt(w, d.loginFailures, limitKey(r))
+	if !ok {
 		return nil
 	}
+	defer try.done()
 
 	req, err := bindRefreshRequest(r)
 	if err != nil {
@@ -151,7 +187,7 @@ func (d *Deps) handleRefresh(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	deny := func() error {
-		d.loginFailures.Allow(ip)
+		try.fail()
 		return newError(http.StatusUnauthorized, "geçersiz ya da süresi dolmuş refresh token")
 	}
 
@@ -169,7 +205,7 @@ func (d *Deps) handleRefresh(w http.ResponseWriter, r *http.Request) error {
 	case errors.Is(err, store.ErrTokenReuse):
 		slog.WarnContext(r.Context(), "SECURITY: refresh token reuse detected; token family revoked", "token_user_id", claims.UserID.String())
 		targetID := claims.UserID.String()
-		if err := d.audit.Write(r.Context(), &claims.UserID, claims.Email, "auth.token_reuse_detected", "user", &targetID, map[string]any{"ip": ip}, remoteIP(r)); err != nil {
+		if err := d.audit.Write(r.Context(), &claims.UserID, claims.Email, "auth.token_reuse_detected", "user", &targetID, map[string]any{"ip": remoteIP(r)}, remoteIP(r)); err != nil {
 			slog.ErrorContext(r.Context(), "audit log write failed", "err", err)
 		}
 		return deny()
@@ -198,10 +234,11 @@ func (d *Deps) handleRefresh(w http.ResponseWriter, r *http.Request) error {
 // İdempotenttir ve access token gerektirmez; böylece access token'ı zaten süresi dolmuş
 // bir istemci yine de çıkış yapabilir.
 func (d *Deps) handleLogout(w http.ResponseWriter, r *http.Request) error {
-	ip := remoteIP(r)
-	if rejectIfThrottled(w, d.loginFailures, ip) {
+	try, ok := beginAttempt(w, d.loginFailures, limitKey(r))
+	if !ok {
 		return nil
 	}
+	defer try.done()
 
 	req, err := bindRefreshRequest(r)
 	if err != nil {
@@ -210,7 +247,7 @@ func (d *Deps) handleLogout(w http.ResponseWriter, r *http.Request) error {
 
 	claims, err := d.tokenSvc.ParseRefreshToken(req.RefreshToken)
 	if err != nil {
-		d.loginFailures.Allow(ip)
+		try.fail()
 		return newError(http.StatusUnauthorized, "geçersiz ya da süresi dolmuş refresh token")
 	}
 	if jti, err := uuid.Parse(claims.ID); err == nil {
@@ -249,12 +286,13 @@ var errMissingPasswords = errors.New("current_password ve new_password zorunlu")
 // alır; böylece panel devam edebilir.
 func (d *Deps) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) error {
 	fail := failWith("şifre değiştirilemedi")
-	ip := remoteIP(r)
 	// Çalınmış bir access token ile yapılan yanlış "mevcut şifre" denemeleri giriş denemeleri
 	// kadar değerlidir, bu yüzden aynı başarısızlık bütçesinden düşer.
-	if rejectIfThrottled(w, d.loginFailures, ip) {
+	try, ok := beginAttempt(w, d.loginFailures, limitKey(r))
+	if !ok {
 		return nil
 	}
+	defer try.done()
 
 	req, err := bind[changePasswordRequest](r)
 	if err != nil {
@@ -270,7 +308,7 @@ func (d *Deps) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) e
 	// 401 değil 403: panel 401'i "oturum süresi doldu" sayar ve mesajı göstermek yerine
 	// kullanıcının oturumunu kapatırdı.
 	if !authsvc.VerifyPassword(currentHash, req.CurrentPassword) {
-		d.loginFailures.Allow(ip)
+		try.fail()
 		return newError(http.StatusForbidden, "mevcut şifre hatalı")
 	}
 	if err := model.ValidatePassword(req.NewPassword); err != nil {
@@ -290,6 +328,8 @@ func (d *Deps) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) e
 	if err := d.refreshTokens.RevokeAllForUser(r.Context(), userID); err != nil {
 		return serverErr("şifre değişti ancak mevcut oturumlar sonlandırılamadı", "change password: revoke sessions", err)
 	}
+
+	d.cancelResetMail(r.Context(), user.Email)
 
 	targetID := userID.String()
 	if err := d.audit.Write(r.Context(), &userID, user.Email, "auth.password_changed", "user", &targetID, nil, remoteIP(r)); err != nil {

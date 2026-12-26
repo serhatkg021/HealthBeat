@@ -193,7 +193,37 @@ https://<server>:8443/agent/download/<sürüm>/<dosya>
 
 Rate limiter süreç içidir: birden fazla server kopyası çalıştırırsan her biri kendi sayacını tutar.
 
-Başarısız giriş/yenileme ve şifre sıfırlama sınırları **istemci IP'si** başına sayılır; denetim kaydı da bu IP'yi yazar.
+| Sınır | Neyi sayar | Kime göre | Varsayılan |
+| --- | --- | --- | --- |
+| Giriş (IP) | Başarısız giriş, oturum yenileme, şifre değiştirme | İstemci IP'si | 10 hak, dakikada 10 dolar (panelden değişir) |
+| Giriş (hesap) | Başarısız giriş | E-posta | 30 hak, dakikada 2 dolar |
+| Agent kimliği | Hatalı sunucu kimliği ya da token | İstemci IP'si | Giriş (IP) ile aynı |
+| Agent raporu | Doğrulanmış raporlar | Sunucu | 20 hak, dakikada 120 dolar (panelden değişir) |
+
+- **IPv6'da "IP" bir /64 ağıdır:** tek bir bağlantı genellikle ağın tamamını kullanabildiği için adres başına saymak bir şey
+  sınırlamazdı. Denetim kaydı tam adresi yazar.
+- **Hak denemeden önce alınır, başarılıysa geri verilir.** Aynı anda gönderilen istekler sınırı aşamaz, başarılı girişler
+  hakkı harcamaz.
+- **Hesap sınırı kilit değildir.** Son 30 günde o hesaba başarıyla girilmiş bir ağ ondan etkilenmez; böylece bilerek
+  hatalı deneyen biri hesabın sahibini dışarıda bırakamaz. Yeni bir ağdan girmesi gereken kullanıcı şifresini e-postayla
+  sıfırlayınca sınır da sıfırlanır.
+- **Token'ı doğru olan agent, aynı adresteki bozuk agent'lardan etkilenmez:** agent kimliği sınırı yalnızca hatalı isteklere
+  uygulanır.
+
+```mermaid
+flowchart TD
+    G[Giriş isteği] --> IP{Bu IP'nin<br/>hakkı var mı?}
+    IP -- hayır --> D[429, şifreye bakılmaz]
+    IP -- evet, hak alınır --> H{Bu hesabın<br/>hakkı var mı?}
+    H -- evet, hak alınır --> S{Şifre doğru mu?}
+    H -- hayır --> B{Hesaba bu ağdan<br/>son 30 günde girilmiş mi?}
+    B -- hayır --> D
+    B -- evet --> S
+    S -- hayır --> F[401, alınan haklar yanar]
+    S -- evet --> O[Oturum açılır, haklar geri verilir]
+```
+
+Giriş ve şifre sıfırlama sınırları **istemci IP'si** başına sayılır; denetim kaydı da bu IP'yi yazar.
 İstemci IP'si normalde TCP eşidir. Server bir reverse proxy'nin arkasındaysa eş proxy'nin kendisidir — Docker Compose'da
 panel `/api/`'yi server'a proxy'lediği için bütün panel kullanıcıları tek IP (panel container'ı) görünürdü ve tek bir
 kişinin hatalı girişleri herkesi kilitlerdi. Bu yüzden `TRUSTED_PROXIES`'teki proxy'lerden gelen isteklerde istemci IP'si
@@ -214,7 +244,8 @@ ya da sonuna eklediğinden** emin ol (panelin nginx'i `$remote_addr` ile ezer). 
 - **PostgreSQL ≥ 15 gerekir** (şema `UNIQUE NULLS NOT DISTINCT` ve `ON DELETE SET NULL (sütun)` kullanır).
   Şemanın tamamı: [docs/VERITABANI.md](VERITABANI.md).
 - Metrik uç noktası (`GET /hosts/:id/metrics`) aralıktaki her ham örneği olduğu gibi döner — hiçbir kovalama/ortalama
-  yapmaz; çok geniş aralıklı/çok örnekli istekler yanıtı büyütür (panel bunu yalnızca geçmiş grafiğinde kullanır). Anlık
+  yapmaz; çok geniş aralıklı/çok örnekli istekler yanıtı büyütür (panel bunu yalnızca geçmiş grafiğinde kullanır). Server
+  satırları gruplar hâlinde okuyup yazar; geniş aralık server belleğini değil, yalnızca yanıtı büyütür. Anlık
   durum için `GET /hosts/:id/metrics/latest` yalnızca en son ham örneği döner (hiç yoksa `204`). Docker container'ları için yalnızca **son durum**
   saklanır (geçmiş tutulmaz).
 - Kullanıcı e-postaları küçük harfe normalize edilir (veritabanı kısıtı da bunu zorlar).
@@ -222,6 +253,27 @@ ya da sonuna eklediğinden** emin ol (panelin nginx'i `$remote_addr` ile ezer). 
   pull modunda raporu vadesi gelen her sunucu aynı anda sorgulanır; küçük bir makinede çok sayıda pull agent varsa
   sorgular havuz için sıraya girer. `DB_MAX_CONNS` ile artır (PostgreSQL'in `max_connections`'ını, varsayılan `100`,
   aşmamalı).
+
+### Kapasite ve disk
+
+Disk ihtiyacını sunucu sayısı, rapor aralığı ve metrik saklama süresi (Ayarlar → Veri saklama) belirler. Bir rapor
+veritabanında yaklaşık 1,4–2,1 KB yer tutar (disk, ağ arayüzü ve container sayısına göre değişir). 30 saniyelik aralık ve
+30 günlük saklama ile yalnızca metrikler:
+
+| Sunucu | Yaklaşık disk |
+| --- | --- |
+| 10 | 1,2–1,9 GB |
+| 100 | 12–19 GB |
+| 500 | 60–93 GB |
+| 1000 | 120–185 GB |
+
+Aralığı 60 saniyeye çıkarmak ya da saklama süresini yarıya indirmek ihtiyacı yarıya düşürür. Yedekler, WAL ve büyüme için
+ayrıca pay bırak.
+
+İşlemci ve bellek genellikle sınır değildir. Server 2 CPU / 1 GB, PostgreSQL 2 CPU / 2 GB ile sınırlanmış bir denemede
+(aynı makinede, ağ gecikmesi olmadan, 30 saniyelik aralıkla) 5000 sunucunun raporları hatasız ve %99'u 50 ms'nin altında
+alındı; server en çok 272 MB bellek kullandı. Bu bir garanti değil, büyüklük fikridir: asıl kurulumda yavaş disk ve ağ
+sonucu değiştirir.
 
 ### Sağlık uçları
 
@@ -321,7 +373,8 @@ Sertifikalarını kendi CA'n imzalıyorsa, doğrulamayı kapatmana gerek yok:
   (yazım hatası doğrulamayı sessizce kapatmasın diye).
 - `PULL_CA_CERT_FILE` verilmezse pull agent sertifikaları **doğrulanmaz** (bu geriye dönük uyumlu varsayılan;
   kendinden imzalı pull kurulumları çalışmaya devam eder). Bu durumda kimlik doğrulama paylaşılan secret +
-  agent tarafındaki IP izin listesiyle yapılır ve server açılışta bunu log'a yazar.
+  agent tarafındaki IP izin listesiyle yapılır ve server açılışta bunu log'a yazar;
+  panel de pull sunucusu eklerken ve sunucunun bağlantı ayarlarında uyarır (ağa girebilen biri secret'ı ele geçirebilir).
 
 Örnek (openssl ile bir agent sertifikası):
 
@@ -419,6 +472,7 @@ olmadığından CORS'tan etkilenmez.
 - [ ] Ayarlar → Panel adresi girildi; "Şifremi unuttum" bir hesapla uçtan uca denendi
 - [ ] `.env`'de 2.0.0'da taşınan eski değişken kalmadı (açılış logunda `is no longer read` uyarısı yok)
 - [ ] Agent'lar `insecure_skip_verify: false` ile bağlanıyor (özel CA kullanıyorsan `ca_cert_file` ile)
+- [ ] Metrikler için yeterli disk ayrıldı (bölüm 2, "Kapasite ve disk")
 - [ ] Pull agent kullanılıyorsa `PULL_CA_CERT_FILE` kararı verildi (agent sertifikalarında IP SAN'ı unutma)
 
 ## 6. Docker Compose (tek komutla kurulum)

@@ -66,9 +66,11 @@ type Deps struct {
 	// loginFailures / ingestFailures yalnızca kimlik doğrulama başarısız olduğunda kaynak IP başına
 	// sayılır (panel giriş+yenileme, push-host doğrulaması); ingestRate doğrulanmış push host
 	// başına sayılır. Bkz. ratelimit ve bunları kullanan handler'lar/middleware.
-	loginFailures  *ratelimit.Limiter
-	ingestFailures *ratelimit.Limiter
-	ingestRate     *ratelimit.Limiter
+	// accountFailures başarısız girişleri hesap (e-posta) başına sayar.
+	loginFailures   *ratelimit.Limiter
+	accountFailures *ratelimit.Limiter
+	ingestFailures  *ratelimit.Limiter
+	ingestRate      *ratelimit.Limiter
 
 	// E-posta ile şifre sıfırlama (bkz. password_reset_handlers.go). mailer nil ya da panelBaseURL boşsa özellik kapalıdır.
 	// E-postalar bildirim kuyruğuna (outbox) yazılır, mailWorker teslim eder; sıfırlama bağlantısı şifreli saklanır.
@@ -110,6 +112,11 @@ const (
 	authFailureBurst = 10
 	ingestBurst      = 20
 
+	// accountFailureBurst / accountFailuresPerMinute: hesap başına 30 başarısız girişten sonra 30 saniyede bir deneme
+	// (15 dakikada 30). Kalıcı kilit değildir; bilerek hatalı deneyen biri hesabı süresiz kapatamaz.
+	accountFailureBurst      = 30
+	accountFailuresPerMinute = 2
+
 	// agentDownloadsPerMinute / agentDownloadBurst, indirme ucunun IP başına sınırıdır: bir makine kurulumda birkaç
 	// dosya indirir; yarıda kalan indirmeyi sürdürmek (Range) de bir istektir.
 	agentDownloadsPerMinute = 30
@@ -149,10 +156,19 @@ func (d *Deps) SetErrorBodyLogging(maxBytes int) { d.errorBodyBytes.Store(int64(
 // sınırından türer: o kapalıysa onlar da kapalıdır.
 func (d *Deps) SetRateLimits(limits RateLimits) {
 	d.loginFailures.SetRate(float64(limits.AuthFailuresPerMinute))
+	d.accountFailures.SetRate(accountPerMinute(limits))
 	d.ingestFailures.SetRate(float64(limits.AuthFailuresPerMinute))
 	d.ingestRate.SetRate(float64(limits.IngestPerMinute))
 	d.resetIPs.SetRate(resetIPPerMinute(limits))
 	d.resetEmails.SetRate(resetEmailPerMinute(limits))
+}
+
+// accountPerMinute, hesap başına sınırın dolum hızıdır; başarısız giriş sınırı kapalıysa o da kapalıdır.
+func accountPerMinute(l RateLimits) float64 {
+	if l.AuthFailuresPerMinute <= 0 {
+		return 0
+	}
+	return accountFailuresPerMinute
 }
 
 func NewDeps(pool *pgxpool.Pool, tokenSvc *authsvc.TokenService, alertEngine *alertengine.Engine, limits RateLimits, secrets *secretbox.Box) *Deps {
@@ -161,12 +177,13 @@ func NewDeps(pool *pgxpool.Pool, tokenSvc *authsvc.TokenService, alertEngine *al
 		tokenSvc:    tokenSvc,
 		alertEngine: alertEngine,
 
-		loginFailures:  ratelimit.New(float64(limits.AuthFailuresPerMinute), authFailureBurst),
-		ingestFailures: ratelimit.New(float64(limits.AuthFailuresPerMinute), authFailureBurst),
-		ingestRate:     ratelimit.New(float64(limits.IngestPerMinute), ingestBurst),
-		resetIPs:       ratelimit.New(resetIPPerMinute(limits), resetIPBurst),
-		resetEmails:    ratelimit.New(resetEmailPerMinute(limits), resetEmailBurst),
-		agentDownloads: ratelimit.New(agentDownloadsPerMinute, agentDownloadBurst),
+		loginFailures:   ratelimit.New(float64(limits.AuthFailuresPerMinute), authFailureBurst),
+		accountFailures: ratelimit.New(accountPerMinute(limits), accountFailureBurst),
+		ingestFailures:  ratelimit.New(float64(limits.AuthFailuresPerMinute), authFailureBurst),
+		ingestRate:      ratelimit.New(float64(limits.IngestPerMinute), ingestBurst),
+		resetIPs:        ratelimit.New(resetIPPerMinute(limits), resetIPBurst),
+		resetEmails:     ratelimit.New(resetEmailPerMinute(limits), resetEmailBurst),
+		agentDownloads:  ratelimit.New(agentDownloadsPerMinute, agentDownloadBurst),
 
 		users:         store.NewUsers(pool),
 		organizations: store.NewOrganizations(pool),

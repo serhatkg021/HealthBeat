@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { hostsApi, organizationsApi, thresholdsApi } from '../api/endpoints'
 import { parentMap } from './orgTree'
 import type { Host, HostMode } from '../types/api'
+import { PullTlsNotice } from '../components/PullTlsNotice'
 import { ThresholdFields } from './ThresholdFields'
 import {
   buildCreateRequest,
@@ -205,7 +206,7 @@ function ServerStep({ draft, update }: { draft: WizardDraft; update: (patch: Par
     <div>
       <div className="form-row">
         <label htmlFor="w-title">Sunucu adı</label>
-        <input id="w-title" value={draft.title} onChange={(e) => update({ title: e.target.value })} autoFocus />
+        <input id="w-title" maxLength={200} value={draft.title} onChange={(e) => update({ title: e.target.value })} autoFocus />
       </div>
       <div className="form-row">
         <label htmlFor="w-ip">IP</label>
@@ -224,6 +225,7 @@ function ServerStep({ draft, update }: { draft: WizardDraft; update: (patch: Par
       </div>
       {draft.mode === 'pull' && (
         <>
+          <PullTlsNotice />
           <div className="form-row">
             <label htmlFor="w-pull-port">Pull port</label>
             <input id="w-pull-port" inputMode="numeric" value={draft.pullPort} onChange={(e) => update({ pullPort: e.target.value })} />

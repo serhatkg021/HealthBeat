@@ -24,6 +24,9 @@ type metaResponse struct {
 	UTCOffset        string    `json:"utc_offset"`
 	UTCOffsetSeconds int       `json:"utc_offset_seconds"`
 	ServerTime       time.Time `json:"server_time"`
+	// PullTLSVerified, pull agent'larının sertifikalarının doğrulanıp doğrulanmadığıdır (PULL_CA_CERT_FILE); panel
+	// doğrulanmıyorsa pull sunucularında uyarır.
+	PullTLSVerified bool `json:"pull_tls_verified"`
 }
 
 // location, kurulumun saat dilimidir (ayarlar bağlanmamışsa server'ın TZ'si ya da UTC).
@@ -49,6 +52,7 @@ func (d *Deps) handleMeta(w http.ResponseWriter, r *http.Request) {
 		UTCOffset:          tz.FormatOffset(offset),
 		UTCOffsetSeconds:   offset,
 		ServerTime:         now.UTC(),
+		PullTLSVerified:    d.pullScheduler != nil && d.pullScheduler.VerifiesTLS(),
 	})
 }
 

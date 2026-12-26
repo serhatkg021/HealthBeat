@@ -4,7 +4,8 @@ import type { CacheStatus, LimiterEntry, LimiterKeyKind, RateLimiterStatus } fro
 import { durationText } from './queue.ts'
 
 const LIMITERS: Record<string, { title: string; description: string }> = {
-  login_failures: { title: 'Başarısız girişler', description: 'Panel girişi ve oturum yenilemede başarısız denemeler; kaynak IP başına.' },
+  login_failures: { title: 'Başarısız girişler', description: 'Panel girişi ve oturum yenilemede başarısız denemeler; kaynak IP başına (IPv6’da /64 ağı başına).' },
+  account_failures: { title: 'Başarısız girişler (hesap)', description: 'Aynı e-postayla yapılan başarısız girişler; hangi IP’den geldiğine bakılmaz.' },
   ingest_failures: { title: 'Başarısız agent kimlik doğrulamaları', description: 'Rapor gönderirken kimliği doğrulanamayan istekler; kaynak IP başına.' },
   ingest_rate: { title: 'Agent rapor hızı', description: 'Kimliği doğrulanmış push agent’ların gönderdiği raporlar; sunucu başına.' },
   reset_ips: { title: 'Şifre sıfırlama istekleri (IP)', description: '“Şifremi unuttum” istekleri; kaynak IP başına.' },

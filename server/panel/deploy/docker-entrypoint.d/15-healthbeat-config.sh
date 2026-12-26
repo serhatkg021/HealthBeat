@@ -41,6 +41,9 @@ location /api/ {
     set \$api_upstream $proxy;
     proxy_pass \$api_upstream;
     proxy_http_version 1.1;
+    # Aynı başlıkları panelin kendi nginx yapılandırması da ekler; yanıtta iki kez bulunmasınlar.
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Content-Type-Options;
     proxy_set_header Host \$http_host;
     proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
@@ -58,6 +61,9 @@ location = /api/v1/agent-packages {
     set \$api_upstream $proxy;
     proxy_pass \$api_upstream;
     proxy_http_version 1.1;
+    # Aynı başlıkları panelin kendi nginx yapılandırması da ekler; yanıtta iki kez bulunmasınlar.
+    proxy_hide_header Strict-Transport-Security;
+    proxy_hide_header X-Content-Type-Options;
     proxy_set_header Host \$http_host;
     proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;

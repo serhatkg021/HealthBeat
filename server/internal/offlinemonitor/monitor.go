@@ -25,12 +25,19 @@ const (
 type Monitor struct {
 	hosts  *store.Hosts
 	engine *alertengine.Engine
+
+	// watchingSince, server'ın raporları kesintisiz alabildiği dönemin başıdır: açılış ya da son veritabanı hatası.
+	// Bir host ancak bu andan sonra da süresi boyunca sustuysa çevrimdışı sayılır; yoksa server'ın kendi kesintisi
+	// (güncelleme, yeniden başlatma) çalışan bütün host'lar için sahte alert üretirdi.
+	watchingSince time.Time
 }
 
 func New(pool *pgxpool.Pool, engine *alertengine.Engine) *Monitor {
 	return &Monitor{
 		hosts:  store.NewHosts(pool, nil), // pull secret'lara asla dokunmaz
 		engine: engine,
+
+		watchingSince: time.Now(),
 	}
 }
 
@@ -49,8 +56,9 @@ func (m *Monitor) Run(ctx context.Context) {
 }
 
 func (m *Monitor) check(ctx context.Context) {
-	stale, err := m.hosts.ListStale(ctx, graceMultiplier)
+	stale, err := m.hosts.ListStale(ctx, graceMultiplier, time.Since(m.watchingSince))
 	if err != nil {
+		m.watchingSince = time.Now() // veritabanı yokken raporlar da kaydedilemedi
 		slog.ErrorContext(ctx, "offline monitor: list stale hosts", "err", err)
 		return
 	}

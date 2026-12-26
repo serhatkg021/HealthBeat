@@ -1,10 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
+	"healthbeat-server/internal/model"
 	"healthbeat-server/internal/store"
 )
 
@@ -38,11 +43,42 @@ func (d *Deps) handleGetHostMetrics(w http.ResponseWriter, r *http.Request) erro
 		return badRequest("from, to'dan önce olmalı")
 	}
 
-	points, err := d.metrics.ListByHostAndRange(r.Context(), host.ID, from, to)
-	if err != nil {
+	// Yanıt grup grup yazılır: geniş bir aralık (yüz binlerce satır) belleğe bütünüyle alınmaz.
+	var buf bytes.Buffer
+	started := false
+	err = d.metrics.EachBatchInRange(r.Context(), host.ID, from, to, func(points []model.MetricPoint) error {
+		buf.Reset()
+		for _, p := range points {
+			b, err := json.Marshal(p)
+			if err != nil {
+				return err
+			}
+			if started {
+				buf.WriteByte(',')
+			} else {
+				w.Header().Set("Content-Type", "application/json")
+				buf.WriteByte('[')
+				started = true
+			}
+			buf.Write(b)
+		}
+		_, err := w.Write(buf.Bytes())
+		return err
+	})
+	switch {
+	case err != nil && !started:
 		return fail("get host metrics", err)
+	case err != nil:
+		// Yanıt başladı, durum kodu değişemez: bağlantı kesilir ki istemci yarım diziyi tam sanmasın.
+		if r.Context().Err() == nil {
+			slog.ErrorContext(r.Context(), "get host metrics: aborted mid-response", "host_id", host.ID.String(), "err", err)
+		}
+		panic(http.ErrAbortHandler)
+	case !started:
+		writeJSON(w, http.StatusOK, []model.MetricPoint{})
+	default:
+		_, _ = io.WriteString(w, "]\n")
 	}
-	writeJSON(w, http.StatusOK, points)
 	return nil
 }
 

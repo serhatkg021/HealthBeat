@@ -67,6 +67,9 @@ func (req *createHostRequest) Validate() error {
 	if req.OrganizationID == uuid.Nil || req.Title == "" {
 		return errors.New("organization_id ve title zorunlu")
 	}
+	if err := validateHostTitle(req.Title); err != nil {
+		return err
+	}
 	if err := validateIP(req.IP); err != nil {
 		return err
 	}
@@ -156,6 +159,9 @@ func (d *Deps) handleCreateHost(w http.ResponseWriter, r *http.Request) error {
 		}
 		if *req.PullPort <= 0 || *req.PullPort > 65535 {
 			return badRequest("pull_port 1 ile 65535 arasında olmalı")
+		}
+		if _, err := model.PullURL(req.IP, *req.PullPort, *req.PullEndpoint); err != nil {
+			return badRequest(err.Error())
 		}
 		plainSecret, err = authsvc.GenerateOpaqueSecret()
 		if err != nil {
@@ -279,6 +285,9 @@ type updateHostRequest struct {
 func (req *updateHostRequest) Validate() error {
 	if req.Title != nil {
 		trimmed := strings.TrimSpace(*req.Title)
+		if err := validateHostTitle(trimmed); err != nil {
+			return err
+		}
 		req.Title = &trimmed
 	}
 	if req.IP != nil {
@@ -341,6 +350,12 @@ func (d *Deps) handleUpdateHost(w http.ResponseWriter, r *http.Request) error {
 	req, err := bind[updateHostRequest](r)
 	if err != nil {
 		return err
+	}
+
+	if req.IP != nil && existing.Mode == model.HostModePull {
+		if err := model.ValidatePullIP(*req.IP); err != nil {
+			return badRequest(err.Error())
+		}
 	}
 
 	host, err := d.hosts.Update(r.Context(), existing.ID, req.Title, req.IP, req.IntervalSeconds)

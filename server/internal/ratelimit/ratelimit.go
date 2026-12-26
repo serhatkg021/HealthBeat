@@ -58,16 +58,33 @@ func (l *Limiter) SetRate(perMinute float64) {
 
 // Allow, key için bir jeton tüketir. Hiç yoksa birinin ne zaman olacağını bildirir.
 func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {
-	return l.take(key, true)
+	return l.take(key)
 }
 
-// Check, Allow(key)'in başarılı olup olmayacağını jeton tüketmeden bildirir. Yalnızca
-// başarısızlıkta ücretlendirilen bir sınırlayıcı üzerinde işi kapılamak için kullanın.
-func (l *Limiter) Check(key string) (ok bool, retryAfter time.Duration) {
-	return l.take(key, false)
+// Refund, Allow ile alınmış bir jetonu geri verir (en çok kapasiteye kadar). Yalnızca başarısızlığı sayan bir sınırda
+// hak, iş başlamadan Allow ile alınır, iş başarılıysa Refund ile geri verilir: böylece aynı anda gelen istekler aynı
+// hakkı paylaşamaz.
+func (l *Limiter) Refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		return
+	}
+	b.tokens = math.Min(l.burst, b.tokens+1)
+	if b.tokens >= l.burst {
+		delete(l.buckets, key) // dolu kova hiç var olmamışla aynıdır
+	}
 }
 
-func (l *Limiter) take(key string, consume bool) (bool, time.Duration) {
+// Reset, anahtarın harcadığı bütün hakları geri verir.
+func (l *Limiter) Reset(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.buckets, key)
+}
+
+func (l *Limiter) take(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.disabled() {
@@ -80,9 +97,7 @@ func (l *Limiter) take(key string, consume bool) (bool, time.Duration) {
 	b, exists := l.buckets[key]
 	if !exists {
 		b = &bucket{tokens: l.burst, last: now}
-		if consume {
-			l.buckets[key] = b
-		}
+		l.buckets[key] = b
 	}
 
 	b.tokens = math.Min(l.burst, b.tokens+now.Sub(b.last).Seconds()*l.rate)
@@ -92,9 +107,7 @@ func (l *Limiter) take(key string, consume bool) (bool, time.Duration) {
 		wait := time.Duration((1 - b.tokens) / l.rate * float64(time.Second))
 		return false, wait
 	}
-	if consume {
-		b.tokens--
-	}
+	b.tokens--
 	return true, 0
 }
 

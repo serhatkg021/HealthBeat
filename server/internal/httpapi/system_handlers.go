@@ -176,6 +176,7 @@ func (d *Deps) handleCacheStatus(w http.ResponseWriter, r *http.Request) error {
 		l        *ratelimit.Limiter
 	}{
 		{"login_failures", limiterKeyIP, d.loginFailures},
+		{"account_failures", limiterKeyEmail, d.accountFailures},
 		{"ingest_failures", limiterKeyIP, d.ingestFailures},
 		{"ingest_rate", limiterKeyHost, d.ingestRate},
 		{"reset_ips", limiterKeyIP, d.resetIPs},

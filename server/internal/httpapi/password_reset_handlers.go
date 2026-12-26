@@ -139,6 +139,13 @@ func (d *Deps) queueMail(ctx context.Context, m store.OutboxMessage) {
 	}
 }
 
+// cancelResetMail, artık geçersiz olan bir sıfırlama bağlantısını taşıyan ve henüz gitmemiş e-postayı iptal eder.
+func (d *Deps) cancelResetMail(ctx context.Context, email string) {
+	if _, err := d.outbox.Supersede(ctx, store.OutboxKindPasswordReset, email); err != nil {
+		slog.ErrorContext(ctx, "password reset: supersede pending mail", "err", err)
+	}
+}
+
 type authOptionsResponse struct {
 	PasswordResetEnabled bool `json:"password_reset_enabled"`
 }
@@ -163,8 +170,7 @@ func (req *forgotPasswordRequest) Validate() error {
 }
 
 func (d *Deps) handleForgotPassword(w http.ResponseWriter, r *http.Request) error {
-	ip := remoteIP(r)
-	if ok, retry := d.resetIPs.Allow(ip); !ok {
+	if ok, retry := d.resetIPs.Allow(limitKey(r)); !ok {
 		writeTooManyRequests(w, retry)
 		return nil
 	}
@@ -215,9 +221,7 @@ func (d *Deps) handleForgotPassword(w http.ResponseWriter, r *http.Request) erro
 
 	// Önceki bağlantıyı taşıyan, henüz gitmemiş e-posta artık gönderilmez (o token Issue ile geçersizleşti). Yeni
 	// bağlantı şifreli saklanır ve token'la aynı anda geçersiz olur: süresi dolmuş bağlantıyı göndermek anlamsız.
-	if _, err := d.outbox.Supersede(r.Context(), store.OutboxKindPasswordReset, user.Email); err != nil {
-		slog.ErrorContext(r.Context(), "password reset: supersede pending mail", "err", err)
-	}
+	d.cancelResetMail(r.Context(), user.Email)
 	d.queueMail(r.Context(), store.OutboxMessage{
 		Kind: store.OutboxKindPasswordReset, Recipients: []string{user.Email}, Subject: resetMailSubject,
 		Body: resetMailBody(user.Email, fmt.Sprintf(resetLinkPathFmt, *d.panelBaseURL.Load(), token), passwordResetTTL),
@@ -243,10 +247,11 @@ var errMissingResetFields = errors.New("token ve new_password zorunlu")
 
 func (d *Deps) handleResetPassword(w http.ResponseWriter, r *http.Request) error {
 	fail := failWith("şifre değiştirilemedi")
-	ip := remoteIP(r)
-	if rejectIfThrottled(w, d.loginFailures, ip) {
+	try, ok := beginAttempt(w, d.loginFailures, limitKey(r))
+	if !ok {
 		return nil
 	}
+	defer try.done()
 
 	req, err := bind[resetPasswordRequest](r)
 	var apiErr *apiError
@@ -263,7 +268,7 @@ func (d *Deps) handleResetPassword(w http.ResponseWriter, r *http.Request) error
 
 	user, err := d.resets.Complete(r.Context(), hashResetToken(req.Token), hash)
 	if errors.Is(err, store.ErrNotFound) {
-		d.loginFailures.Allow(ip)
+		try.fail()
 		return &apiError{
 			Status:  http.StatusBadRequest,
 			Message: "sıfırlama bağlantısı geçersiz ya da süresi dolmuş; yeni bir bağlantı isteyin",
@@ -278,10 +283,9 @@ func (d *Deps) handleResetPassword(w http.ResponseWriter, r *http.Request) error
 	if err := d.audit.Write(r.Context(), &user.ID, user.Email, "auth.password_reset", "user", &targetID, nil, remoteIP(r)); err != nil {
 		slog.ErrorContext(r.Context(), "audit log write failed", "err", err)
 	}
-	// Kullanılan bağlantının (varsa hâlâ bekleyen) e-postası artık gönderilmez.
-	if _, err := d.outbox.Supersede(r.Context(), store.OutboxKindPasswordReset, user.Email); err != nil {
-		slog.ErrorContext(r.Context(), "password reset: supersede pending mail", "err", err)
-	}
+	d.cancelResetMail(r.Context(), user.Email) // kullanılan bağlantının (varsa hâlâ bekleyen) e-postası
+	// Hesabın sahibi olduğunu e-postasıyla kanıtladı: başkasının hatalı denemeleri onu girişten alıkoymasın.
+	d.accountFailures.Reset(accountKey(user.Email))
 	if d.mailer != nil && d.mailer.Enabled() {
 		d.queueMail(r.Context(), store.OutboxMessage{
 			Kind: store.OutboxKindPasswordChanged, Recipients: []string{user.Email}, Subject: resetDoneSubject,
