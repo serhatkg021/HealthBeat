@@ -18,7 +18,7 @@ fi
 # API_BASE_URL nginx şablonu tarafından da kullanılır; kırpılmış değeri ona görünür kıl.
 export API_BASE_URL="$api"
 
-# API_PROXY_URL (isteğe bağlı): doluysa nginx /api/ isteklerini bu origin'e (ör. https://server:8443)
+# API_PROXY_URL (isteğe bağlı): doluysa nginx /api/ isteklerini bu origin'e (ör. https://server:8444)
 # iletir; panel API'yi kendi origin'inden kullanır (API_BASE_URL boş, CORS ve sertifika onayı gerekmez).
 # Ayrı bir dosyaya yazılır ve şablondan include edilir: envsubst koşullu blok üretemez.
 proxy_conf="${HB_PROXY_CONF:-/tmp/healthbeat-api-proxy.conf}"
@@ -26,7 +26,7 @@ proxy="${API_PROXY_URL:-}"
 proxy="${proxy%/}"
 if [ -n "$proxy" ]; then
   if ! printf '%s' "$proxy" | LC_ALL=C grep -Eq '^https?://[A-Za-z0-9.-]+(:[0-9]+)?$'; then
-    echo "healthbeat: API_PROXY_URL must be an origin such as https://server:8443 (no path, no quotes); got: $proxy" >&2
+    echo "healthbeat: API_PROXY_URL must be an origin such as https://server:8444 (no path, no quotes); got: $proxy" >&2
     exit 1
   fi
   # Adres her istekte yeniden çözülsün (docker'da container yeniden oluşunca IP değişebilir): bu yüzden

@@ -4,7 +4,11 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-26 — **Uzun aralıkta grafikler** (server ve panel): `/metrics` isteğe bağlı `points` ile
+**Son güncelleme:** 2026-12-26 — **Agent ve panel portları ayrıldı** (server, compose): dışarıya açık API portu yalnızca
+agent rotalarını sunuyor, panel container'ı server'a yayınlanmayan `8444`'ten bağlanıyor (`PANEL_HTTP_ADDR`,
+`PUBLIC_PANEL_API`). Migration yok. Geçici bir kurulumda denendi: yeni ve eski compose, ayrı alan adı, gerçek agent, paket
+yükleme ve indirme. Docker'sız kurulumda ve gerçek bir güvenlik duvarının arkasında denenmedi.
+Önceki: 2026-12-26 — **Uzun aralıkta grafikler** (server ve panel): `/metrics` isteğe bağlı `points` ile
 dilim başına en düşük ve en yüksek değeri dönüyor, panel 1200 nokta istiyor; "Son 30 gün" eklendi, çizgi animasyonu
 kapandı. Migration yok. healthbeat-dev'de 30 günlük veriyle denendi. Çok uzun aralıkta (ör. 1 yıl) server bütün
 satırları okuduğu için yanıt yavaş kalıyor; 10 sn'lik rapor aralığında denenmedi.

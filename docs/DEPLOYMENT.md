@@ -41,6 +41,8 @@ flowchart LR
 | `AUTO_MIGRATE` | hayır | Açılışta bekleyen veritabanı migration'larını uygula (varsayılan `true`). `false` ise uygulamaz, şema geriyse açılmaz. Bkz. "Veritabanı migration'ları". |
 | `PULL_CA_CERT_FILE` | hayır | Pull agent sertifikalarını doğrulayacak CA (PEM). Verilmezse doğrulama kapalıdır. Bkz. "Özel (kurum içi) CA". |
 | `HTTP_ADDR` | hayır | Varsayılan `:8443`. |
+| `PANEL_HTTP_ADDR` | hayır | Panel API'leri için ikinci dinleme adresi (ör. `:8444`). Ayarlıysa `HTTP_ADDR` yalnızca agent'lara hizmet eder. Boş = her şey `HTTP_ADDR`'de (bare-metal varsayılanı); Docker Compose varsayılanı `:8444`. Bkz. "Agent ve panel portları". |
+| `PUBLIC_PANEL_API` | hayır | `true` ise `PANEL_HTTP_ADDR` ayarlıyken de panel API'leri `HTTP_ADDR`'de açık kalır. Varsayılan `false`; Docker Compose'da `API_BASE_URL` doluysa kendiliğinden `true`. |
 | `LOG_FORMAT` | hayır | `text` (varsayılan, `key=value`) ya da `json` (log toplayıcılar için). |
 | `LOG_FILE` | hayır | Logun stdout'a ek olarak yazıldığı **kalıcı dosya** (saklama sınırları panelden, bkz. 2.1); o dizinde günlük dosyalar tutulur (`server-YYYY-MM-DD.log`, eski günler `.log.gz`). Boş = kapalı (bare-metal varsayılanı). Docker Compose varsayılanı `/var/log/healthbeat/server.log` (`logs` dizini, bölüm 6). Açılamazsa server yine başlar, log'a `log file disabled` yazar. Bkz. "Loglama". |
 | `AGENT_PACKAGES_DIR` | hayır | Panelden yüklenen agent paketlerinin dizini (`<sürüm>/<dosya>`; kayıtları veritabanında). Boş = paket yükleme ve indirme kapalı (bare-metal varsayılanı). Docker Compose varsayılanı `/var/lib/healthbeat/agent-packages` (`agent-packages` dizini, bölüm 6). Dizin yazılamazsa server yine başlar, log'a `agent packages disabled` yazar. Bkz. "Agent paketleri". |
@@ -188,6 +190,30 @@ https://<server>:8443/agent/download/<sürüm>/<dosya>
   Makineler server'a farklı bir adla bağlanıyorsa adresin başı ona göre değiştirilir.
 - İndirme panelden kapatılabilir (bölüm 2.1, "Paket indirme"); `AGENT_PACKAGES_DIR` boşsa yükleme ve indirme kapalıdır.
 - Makinede kurulum: `docs/DISTRIBUTION.md` bölüm 4.5.
+
+### Agent ve panel portları
+
+Docker Compose kurulumunda server iki port dinler:
+
+| Port | Erişim | Sunduğu |
+| --- | --- | --- |
+| `8443` (`HB_API_PORT`) | dışarıya açık | `POST /api/v1/metrics`, `GET /agent/download/…`, `/healthz`, `/readyz`; diğer her adres `404` |
+| `8444` | yalnızca Docker'ın iç ağı, yayınlanmaz | API'nin tamamı; panel container'ı `/api/` isteklerini buraya iletir |
+
+Tarayıcı API'ye panel portundan ulaşır; bu yüzden panel portuna konan bir erişim kısıtı (ör. yalnızca belirli IP'ler)
+panel API'lerini de kapsar. Agent'ların adresi ve portu değişmez.
+
+- **8444'ü yayınlama:** `ports`'a eklenirse ayrımın anlamı kalmaz.
+- **`.env`'de `API_PROXY_URL=https://server:8443` varsa sil** (ya da `8444` yap); kalırsa panel `404` alır.
+- **API'yi doğrudan kullanan betikler** panel adresini kullanmalı (`https://<panel>/api/v1/…`).
+- **Panel ayrı alan adındaysa** (`API_BASE_URL` dolu, bölüm 4) tarayıcı API portuna doğrudan gider; panel API'leri orada
+  açık kalır (`PUBLIC_PANEL_API` kendiliğinden `true`).
+- **Eski sürüme dönerken** `docker-compose.yml`'ın da eskisini kullan: eski server `8444`'ü dinlemez.
+- Açılış logu her portun ne sunduğunu yazar: `HealthBeat server listening (TLS) addr=:8443 serves="agents only"`.
+- **Docker'sız kurulumda** `PANEL_HTTP_ADDR=127.0.0.1:8444` ver ve panelin proxy'sini ona yönlendir.
+
+Panel portunu hostun `ufw`'siyle kısıtlıyorsan dışarıdan dene: Docker'ın yayınladığı portlar `ufw` kurallarından
+geçmeyebilir.
 
 ### Hız sınırları ve istemci IP'si
 
@@ -497,8 +523,8 @@ docker compose up -d --build
 
 - **Panel:** `https://localhost` (`HB_PANEL_PORT`, varsayılan `443`) · **API:** `https://localhost:8443` (`HB_API_PORT`, agent'lar buraya bağlanır). İkisi de aynı sertifikayı sunar; kendi sertifikan yoksa kendinden imzalıdır ve tarayıcı ilk seferde bir güven uyarısı gösterir (aşağıdaki "Kendi sertifikanı kullanmak").
 - **`docker-compose.yml`'ı düzenlemen gerekmez:** portlar, adresler ve dizinler `.env`'den gelir. Port satırlarındaki sağ
-  taraf (`:8443`) container'ın içidir; panel server'a ve sağlık denetimleri ona bu porttan bağlanır — değiştirilirse
-  servisler birbirine ulaşamaz. Dışarıya açılan portu `HB_PANEL_PORT` / `HB_API_PORT` belirler.
+  taraf (`:8443`) container'ın içidir, değiştirme. API portu yalnızca agent'lara hizmet eder; panel server'a iç ağdan
+  bağlanır (bölüm 2, "Agent ve panel portları"). Dışarıya açılan portu `HB_PANEL_PORT` / `HB_API_PORT` belirler.
 - `init-env.sh` var olan bir `.env`'e **dokunmaz** — sırları yeniden üretmek istersen dosyayı
   sil ve yeniden çalıştır (bu, saklı pull secret'ları ve mevcut oturumları geçersiz kılar).
 - Çıktıdaki geçici admin şifresi yalnızca o an gösterilir (`.env`'de `BOOTSTRAP_ADMIN_PASSWORD`
@@ -515,7 +541,7 @@ docker compose up -d --build
 | `db` | PostgreSQL 16, `pgdata` dizininde. Kendi dizinini kendisi hazırlar; `init`'i **beklemez** (sertifika sorunu veritabanını durdurmaz, yedek/geri yükleme için yalnızca `db` kaldırılabilir). |
 | `init` | Her `up`'ta root olarak bir kez çalışıp çıkar (`deploy/init/init.sh`). `certs`: sertifika yoksa `HB_TLS_HOSTS` için kendinden imzalı bir çift üretir; varsa denetler (çift tam mı, anahtar şifresiz mi, sertifikayla eşleşiyor mu) ve sahipliği/izinleri server'ın okuyacağı hale getirir (`10001`, anahtar `640`). Kullanılamayan bir çiftte açık bir hatayla durur, server başlamaz; süresi dolmuş/dolmak üzere olan sertifika yalnızca uyarıdır. `logs` ve `agent-packages`: sahibini server kullanıcısı yapar. 2.1.x'e kadar adı `certs-init`'ti. |
 | `server` | API server; `db` sağlıklı ve `init` başarıyla bitince başlar. |
-| `panel` | Panel; kendi TLS'ini `certs` dizininden (server'la aynı sertifika) sonlandırır. `API_PROXY_URL=https://server:8443` ile panel `/api/` isteklerini server'a **kendi origin'inden** proxy'ler (CORS ve sertifika onayı gerekmez — bkz. `server/panel/deploy/docker-entrypoint.d/15-healthbeat-config.sh`). Panel ile API'yi ayrı alan adlarında sunacaksan `.env`'de `API_PROXY_URL=` (boş) yap, `API_BASE_URL` ve `CORS_ALLOWED_ORIGINS` ver (bölüm 4). |
+| `panel` | Panel; kendi TLS'ini `certs` dizininden (server'la aynı sertifika) sonlandırır. `API_PROXY_URL=https://server:8444` ile panel `/api/` isteklerini server'a **kendi origin'inden** proxy'ler (CORS ve sertifika onayı gerekmez — bkz. `server/panel/deploy/docker-entrypoint.d/15-healthbeat-config.sh`). Panel ile API'yi ayrı alan adlarında sunacaksan `.env`'de `API_PROXY_URL=` (boş) yap, `API_BASE_URL` ve `CORS_ALLOWED_ORIGINS` ver (bölüm 4). |
 
 **Kalıcı veriler** `.env`'deki `HB_VOLUMES_DIR`'in altındadır (`init-env.sh`'ın ürettiği `.env`'de `./volumes`, yani
 proje dizininde; mutlak yol da olur):

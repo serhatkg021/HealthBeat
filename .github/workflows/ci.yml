@@ -127,6 +127,20 @@ jobs:
             | jq -e '[.services[].volumes[]?.type] | unique == ["volume"]'
           HB_VOLUMES_DIR=./volumes docker compose --env-file /dev/null config --format json \
             | jq -e '[.services[].volumes[]? | select(.type == "bind" and (.source | endswith("/volumes/pgdata") or endswith("/volumes/certs") or endswith("/volumes/logs") or endswith("/volumes/agent-packages")))] | length == 8'
+      # Panel API'lerinin portu (8444) dışarıya yayınlanmamalı; panel ona iç ağdan bağlanır. Ayrı alan adı kurulumunda
+      # (API_BASE_URL) panel API'leri dışarıya açık portta kalır.
+      - name: docker compose yapılandırması (agent ve panel portları)
+        env:
+          POSTGRES_PASSWORD: x
+          JWT_ACCESS_SECRET: x
+          JWT_REFRESH_SECRET: x
+          SECRETS_ENCRYPTION_KEY: x
+        run: |
+          docker compose --env-file /dev/null config --format json | jq -e '
+            ([.services.server.ports[].target] == [8443]) and (.services.server.environment.PANEL_HTTP_ADDR == ":8444")
+            and (.services.server.environment.PUBLIC_PANEL_API == "") and (.services.panel.environment.API_PROXY_URL == "https://server:8444")'
+          API_PROXY_URL= API_BASE_URL=https://api.example.test docker compose --env-file /dev/null config --format json \
+            | jq -e '.services.server.environment.PUBLIC_PANEL_API == "true"'
       # Release'teki paketin aynısı: kaynak kodsuz bir dizinde .env üretilip compose yapılandırması çözülebilmeli.
       - name: kurulum paketi (üret, aç, .env, compose config)
         run: |

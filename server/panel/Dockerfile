@@ -3,7 +3,7 @@
 #
 #   docker build -t healthbeat-panel .
 #   docker run -p 8443:8443 -v healthbeat_certs:/certs:ro -e API_BASE_URL=https://api.example.com healthbeat-panel
-#   docker run -p 8443:8443 -v healthbeat_certs:/certs:ro -e API_PROXY_URL=https://server:8443 healthbeat-panel   # /api/ aynı origin'den proxy'lenir
+#   docker run -p 8443:8443 -v healthbeat_certs:/certs:ro -e API_PROXY_URL=https://server:8444 healthbeat-panel   # /api/ aynı origin'den proxy'lenir
 #
 # /certs/cert.pem + key.pem kendi sağladığın (self-signed, CSR ile CA imzalı ya da satın alınmış) bir
 # çift olabilir — server'ın certs-init'i gibi, dosya zaten varsa hiçbir şey buna dokunmaz.

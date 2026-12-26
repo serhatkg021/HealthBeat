@@ -29,6 +29,10 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   Agent'ın yönlendirme yanıtı izlenmez.
 - Bir rapordan en çok 1000 container ve 256 disk işlenir; fazlası loglanıp atılır, rapor reddedilmez. İzlenen
   diskler (seçilen ya da kendi eşiği olan) önce tutulur.
+- API portu (8443) yalnızca agent'lara hizmet ediyor; panel API'lerine yalnızca panel portundan ulaşılıyor, panel portuna
+  konan erişim kısıtı onları da kapsıyor. Agent'larda değişiklik gerekmez. Yeni compose dosyasıyla gelir; eskisi
+  çalışmaya devam eder. **Güncellemeden önce:** `.env`'de `API_PROXY_URL=https://server:8443` varsa sil; API'yi 8443'ten
+  kullanan betikler panel adresini kullanmalı. Ayrı alan adı kurulumunda (`API_BASE_URL`) davranış aynı.
 - Sunucu adı en çok 200 karakter, rapor aralığı en çok 86400 saniye (1 gün) olabilir.
 - IPv6'da IP başına sınırlar /64 ağı başına sayılır. Denetim kaydı tam adresi yazmaya devam eder.
 
