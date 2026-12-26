@@ -53,6 +53,7 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ### İç değişiklikler (davranış değişmedi)
 - Hesap başına giriş sınırı testi yavaş makinelerde düşmüyor.
+- Bağımlılıklar güncellendi — `jwt` 5.4.0, `x/crypto` 0.62.0 (`x/text` 0.45.0).
 
 ## [2.3.0] - 2026-11-29
 
