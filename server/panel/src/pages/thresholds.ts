@@ -15,6 +15,7 @@ import type {
   SubjectThresholdOverrides,
   ThresholdConfig,
   ThresholdLevels,
+  ThresholdOff,
   ThresholdOverrides,
 } from '../types/api.ts'
 import { isValidMount } from './diskSelection.ts'
@@ -99,7 +100,8 @@ export function perMetric<T>(f: (type: MetricType) => T): Record<MetricType, T> 
   return Object.fromEntries(METRIC_TYPES.map((m) => [m, f(m)])) as Record<MetricType, T>
 }
 
-export type Mode = 'default' | 'custom'
+// off: eşik bu kapsamda kapatıldı (üst kapsamda tanımlı olsa da alert üretilmez).
+export type Mode = 'default' | 'custom' | 'off'
 
 // Sayı girdileri metin olarak tutulur; böylece yarım yazılmış bir değer imlecin altında yeniden yazılmaz.
 export interface Draft {
@@ -122,6 +124,17 @@ export const levelsDraft = (l: ThresholdLevels): Pick<Draft, 'warning' | 'critic
   duration: durationDraft(l.duration_seconds),
 })
 
+// Bir kapsamın kendi satırının taslağı: kapatılmış eşik değersizdir.
+export const ownDraft = (l: ThresholdLevels): Draft => (l.off ? { ...emptyDraft(), mode: 'off' } : { mode: 'custom', ...levelsDraft(l) })
+
+// Eşik satırının seviyeleri (süre ve kapalılık yalnızca varsa).
+export const levelsOf = (t: ThresholdConfig): ThresholdLevels => ({
+  warning_level: t.warning_level,
+  critical_level: t.critical_level,
+  ...(t.duration_seconds ? { duration_seconds: t.duration_seconds } : {}),
+  ...(t.off ? { off: true } : {}),
+})
+
 // Geçerli bir taslağın seviyeleri; süre yalnızca süre alan türlerde ve doluysa eklenir.
 export function draftLevels(type: MetricType, d: Pick<Draft, 'warning' | 'critical' | 'duration'>): ThresholdLevels {
   const out: ThresholdLevels = { warning_level: Number(d.warning), critical_level: Number(d.critical) }
@@ -138,7 +151,7 @@ export function defaultDrafts(): Drafts {
 export function draftsFromServer(views: HostThresholdView[]): Drafts {
   const drafts = defaultDrafts()
   for (const v of views) {
-    if (v.custom) drafts[v.metric_type] = { mode: 'custom', ...levelsDraft(v.custom) }
+    if (v.custom) drafts[v.metric_type] = ownDraft(v.custom)
   }
   return drafts
 }
@@ -177,13 +190,9 @@ export interface DefaultSource {
   fromOrganizationId?: string
 }
 
-// Bir metrik için geçerli varsayılan ve nereden geldiği; hiçbir yerde tanımlı değilse undefined (alert üretilmez).
+// Bir metrik için geçerli varsayılan ve nereden geldiği; hiçbir yerde tanımlı değilse undefined (alert üretilmez). En
+// yakın kapsam eşiği kapattıysa levels.off ile gelir: daha üstteki değere düşülmez.
 export function defaultSource(list: ThresholdConfig[], orgId: string | undefined, parents: ParentMap, metric: MetricType): DefaultSource | undefined {
-  const levelsOf = (t: ThresholdConfig): ThresholdLevels => ({
-    warning_level: t.warning_level,
-    critical_level: t.critical_level,
-    ...(t.duration_seconds ? { duration_seconds: t.duration_seconds } : {}),
-  })
   for (const id of orgChain(orgId, parents)) {
     const t = list.find((x) => x.metric_type === metric && x.organization_id === id)
     if (t) return { levels: levelsOf(t), fromOrganizationId: id }
@@ -200,7 +209,7 @@ function parseLevel(text: string): number | null {
 
 // Server'ın model.ValidateThresholdLevels'ını yansıtır; yetkili olan server'dır.
 export function validateDraft(type: MetricType, draft: Draft): string | null {
-  if (draft.mode === 'default') return null
+  if (draft.mode !== 'custom') return null
   const info = metricInfo(type)
   const warning = parseLevel(draft.warning)
   const critical = parseLevel(draft.critical)
@@ -229,22 +238,26 @@ export function validateDrafts(drafts: Drafts): string[] {
   return errors
 }
 
+// Bir metriğin istek değeri: null = varsayılan.
+function override(type: MetricType, d: Draft): ThresholdLevels | ThresholdOff | null {
+  if (d.mode === 'off') return { off: true }
+  return d.mode === 'custom' ? draftLevels(type, d) : null
+}
+
 // İstek gövdesi. Her metrik her zaman gönderilir (null = varsayılan); böylece "varsayılan"a
 // geri dönmek önceden saklanmış özel bir değeri de kaldırır.
 export function toOverrides(drafts: Drafts): ThresholdOverrides {
   const out: ThresholdOverrides = {}
-  for (const m of METRICS) {
-    const d = drafts[m.type]
-    out[m.type] = d.mode === 'custom' ? draftLevels(m.type, d) : null
-  }
+  for (const m of METRICS) out[m.type] = override(m.type, drafts[m.type])
   return out
 }
 
-// Yalnızca özel değer taşıyan metrikler — yeni bir sunucunun göndermesi gereken.
+// Yalnızca kendi ayarı olan metrikler — yeni bir sunucunun göndermesi gereken.
 export function customOnly(drafts: Drafts): ThresholdOverrides {
   const out: ThresholdOverrides = {}
   for (const m of METRICS) {
-    if (drafts[m.type].mode === 'custom') out[m.type] = draftLevels(m.type, drafts[m.type])
+    const value = override(m.type, drafts[m.type])
+    if (value) out[m.type] = value
   }
   return out
 }
@@ -266,6 +279,7 @@ export function isDirty(a: Drafts, b: Drafts): boolean {
 }
 
 export function formatLevels(type: MetricType, levels: ThresholdLevels): string {
+  if (levels.off) return 'Kapalı'
   const unit = metricInfo(type).unit
   const text = `uyarı ${levels.warning_level} ${unit} / kritik ${levels.critical_level} ${unit}`
   return levels.duration_seconds ? `${text} · ${formatDuration(levels.duration_seconds)} boyunca` : text
@@ -282,9 +296,13 @@ export function rowPayload(type: MetricType, draft: RowDraft): { warning_level: 
   return metricInfo(type).duration ? { ...levels, duration_seconds: durationSeconds(draft.duration) ?? null } : levels
 }
 
+// Sistem ya da organizasyon eşiğinin gövdesi: kapatma ya da değerler.
+export const scopeBody = (type: MetricType, d: Draft): ReturnType<typeof rowPayload> | ThresholdOff => (d.mode === 'off' ? { off: true } : rowPayload(type, d))
+
 // Bir özet için tek satır: hangi değerin geçerli olduğunu ve — "varsayılan" için — şu an ne olduğunu söyler.
 export function describeDraft(type: MetricType, draft: Draft, defaults: Defaults): string {
   if (draft.mode === 'custom') return `Özel: ${formatLevels(type, draftLevels(type, draft))}`
+  if (draft.mode === 'off') return 'Kapalı'
   const d = defaults[type]
   return d ? `Varsayılan: ${formatLevels(type, d)}` : 'Varsayılan (tanımlı değil — bu metrik için alert üretilmez)'
 }
@@ -297,7 +315,7 @@ export function withMode(drafts: Drafts, type: MetricType, mode: Mode, defaults:
   const next: Draft = { ...current, mode }
   if (mode === 'custom' && current.warning === '' && current.critical === '') {
     const d = defaults[type]
-    if (d) Object.assign(next, levelsDraft(d))
+    if (d && !d.off) Object.assign(next, levelsDraft(d))
   }
   return { ...drafts, [type]: next }
 }
@@ -443,13 +461,14 @@ export function parseContainerToAdd(text: string, existing: MountDrafts): { moun
   return { mount: name }
 }
 
-// Sunucunun docker_restart için fiilen kullandığı değerler (özel, geçerliyse; yoksa varsayılan).
+// Sunucunun bir metrik için fiilen kullandığı değerler (özel, geçerliyse; yoksa varsayılan); kapalıysa yoktur.
 export function serverLevels(type: MetricType, draft: Draft, defaults: Defaults): ThresholdLevels | undefined {
   if (draft.mode === 'custom') {
     if (validateDraft(type, draft) !== null) return undefined
     return draftLevels(type, draft)
   }
-  return defaults[type]
+  const d = defaults[type]
+  return draft.mode === 'off' || d?.off ? undefined : d
 }
 
 export function describeContainers(drafts: MountDrafts): string[] {

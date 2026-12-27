@@ -12,6 +12,7 @@ import (
 	"healthbeat-server/internal/alertengine"
 	"healthbeat-server/internal/model"
 	"healthbeat-server/internal/notify"
+	"healthbeat-server/internal/store"
 	"healthbeat-server/internal/testdb"
 )
 
@@ -43,6 +44,10 @@ func TestEvaluateReportReadsOncePerReport(t *testing.T) {
 	host := testdb.PushHost(t, pool, org, "web-1", "h")
 	for _, m := range []string{model.MetricTypeCPU, model.MetricTypeRAM, model.MetricTypeDisk, model.MetricTypeDockerRestart} {
 		testdb.Threshold(t, pool, &org, nil, m, 80, 90)
+	}
+	// Sunucuda kapatılmış bir eşik ek sorgu getirmez.
+	if err := store.NewThresholds(pool).SetHostOverrides(ctx, host, model.ThresholdOverrides{model.MetricTypeRAM: {Off: true}}, nil, nil, nil); err != nil {
+		t.Fatal(err)
 	}
 	engine := alertengine.New(pool, notify.New(notify.Config{}), "")
 

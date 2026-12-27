@@ -1066,3 +1066,111 @@ func TestAgentPackagesMigrationAndRollback(t *testing.T) {
 		t.Fatalf("upgrading again: applied=%d err=%v, want 000010 re-applied", len(applied), err)
 	}
 }
+
+// 000011: var olan eşikler açık kalır; kapatılmış satır süre ve konu alamaz. .down.sql kapatılmış satırları siler (eski
+// server onları 0 seviyeli eşik sanırdı), diğerlerini korur; eski binary açılır ve tekrar yükseltilebilir.
+func TestThresholdOffMigrationAndRollback(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.NewEmpty(t)
+	runner := func(fsys fs.FS) *migrate.Runner {
+		t.Helper()
+		r, err := migrate.New(pool, fsys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	latest, old := runner(upTo(t, "000011")), runner(upTo(t, "000010"))
+	if _, err := old.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	org := testdb.Org(t, pool, "o")
+	host := testdb.PushHost(t, pool, org, "h", "hash")
+	exec := func(sql string, args ...any) error {
+		_, err := pool.Exec(ctx, sql, args...)
+		return err
+	}
+	for _, err := range []error{
+		exec(`INSERT INTO threshold_defaults (metric_type, warning_level, critical_level) VALUES ('cpu', 80, 90)`),
+		exec(`INSERT INTO threshold_defaults (organization_id, metric_type, warning_level, critical_level, duration_seconds) VALUES ($1, 'temperature', 70, 85, 600)`, org),
+		exec(`INSERT INTO host_custom_thresholds (host_id, metric_type, warning_level, critical_level) VALUES ($1, 'disk', 85, 95)`, host),
+		exec(`INSERT INTO host_custom_thresholds (host_id, metric_type, subject, warning_level, critical_level) VALUES ($1, 'disk', '/yedek', 95, 98)`, host),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// state, bütün eşikleri tek metinde özetler: tür, konu, seviyeler ve süre.
+	state := func() string {
+		t.Helper()
+		var out string
+		if err := pool.QueryRow(ctx, `SELECT string_agg(row, ' ' ORDER BY row) FROM (
+			SELECT concat_ws(':', 'default', metric_type, warning_level, critical_level, duration_seconds) AS row FROM threshold_defaults
+			UNION ALL
+			SELECT concat_ws(':', 'host', metric_type, subject, warning_level, critical_level, duration_seconds) FROM host_custom_thresholds) r`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := state()
+
+	if applied, err := latest.Up(ctx); err != nil || len(applied) != 1 {
+		t.Fatalf("upgrading: applied=%d err=%v, want only 000011", len(applied), err)
+	}
+	var off int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM threshold_defaults WHERE is_off) + (SELECT count(*) FROM host_custom_thresholds WHERE is_off)`).Scan(&off); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != before || off != 0 {
+		t.Fatalf("after the upgrade: %q with %d off, want %q with none off", got, off, before)
+	}
+
+	for name, err := range map[string]error{
+		"organization": exec(`INSERT INTO threshold_defaults (organization_id, metric_type, warning_level, critical_level, is_off) VALUES ($1, 'cpu', 0, 0, true)`, org),
+		"host":         exec(`INSERT INTO host_custom_thresholds (host_id, metric_type, warning_level, critical_level, is_off) VALUES ($1, 'cpu', 0, 0, true)`, host),
+	} {
+		if err != nil {
+			t.Fatalf("switching off for the %s: %v", name, err)
+		}
+	}
+	for name, err := range map[string]error{
+		"organization, duration": exec(`INSERT INTO threshold_defaults (organization_id, metric_type, warning_level, critical_level, duration_seconds, is_off) VALUES ($1, 'time_offset', 0, 0, 60, true)`, org),
+		"host, duration":         exec(`INSERT INTO host_custom_thresholds (host_id, metric_type, warning_level, critical_level, duration_seconds, is_off) VALUES ($1, 'time_offset', 0, 0, 60, true)`, host),
+		"host, subject":          exec(`INSERT INTO host_custom_thresholds (host_id, metric_type, subject, warning_level, critical_level, is_off) VALUES ($1, 'disk', '/', 0, 0, true)`, host),
+		"host, second row":       exec(`INSERT INTO host_custom_thresholds (host_id, metric_type, warning_level, critical_level, is_off) VALUES ($1, 'disk', 0, 0, true)`, host),
+	} {
+		if err == nil {
+			t.Errorf("%s: an invalid off row was accepted", name)
+		}
+	}
+
+	if err := old.RequireUpToDate(ctx); !errors.Is(err, migrate.ErrDatabaseNewer) {
+		t.Fatalf("old binary on the new schema: err=%v, want ErrDatabaseNewer", err)
+	}
+	down, err := fs.ReadFile(migrations.FS, "000011_threshold_off.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(string(down)); err != nil {
+		t.Fatalf("down migration: %v", err)
+	}
+	if err := exec(`DELETE FROM healthbeat_migrations WHERE version = 11`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.RequireUpToDate(ctx); err != nil {
+		t.Fatalf("old binary after the down migration: %v, want it to start", err)
+	}
+	var leftovers int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND column_name = 'is_off') +
+		(SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+		    WHERE n.nspname = current_schema() AND c.conname LIKE '%\_off\_chk')`).Scan(&leftovers); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(); got != before || leftovers != 0 {
+		t.Fatalf("after the down migration: %q with %d leftovers, want %q with none", got, leftovers, before)
+	}
+	if applied, err := latest.Up(ctx); err != nil || len(applied) != 1 {
+		t.Fatalf("upgrading again: applied=%d err=%v, want 000011 re-applied", len(applied), err)
+	}
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { StatusRuleConfig, ThresholdConfig } from '../types/api.ts'
-import { changedKeys, customizeItem, hostRow, inheritItem } from './hostRuleRows.ts'
+import { changedKeys, customizeItem, hostRow, inheritItem, switchOffItem } from './hostRuleRows.ts'
 import { hostSources, keepFailedScope, scopeRules, scopeSavePlan } from './scopeRules.ts'
 
 const t = (id: string, metric: ThresholdConfig['metric_type'], w: number, c: number, org?: string, duration?: number): ThresholdConfig => ({
@@ -94,4 +94,30 @@ test('after a partial failure the failed thresholds and status rules stay in the
   const fresh = { ...saved, thresholds: { ...saved.thresholds, cpu: draft.thresholds.cpu } }
   const next = keepFailedScope(fresh, draft, new Set(['ram']), true)
   assert.deepEqual([...changedKeys(fresh, next)].sort(), ['status:oom_kill', 'threshold:ram'])
+})
+
+test('an organization switches a threshold off; the one below inherits the off, not the system value', () => {
+  const off = { ...t('a-cpu', 'cpu', 0, 0, 'ana'), off: true }
+  const list = [t('g-cpu', 'cpu', 80, 90), off]
+  const own = scopeRules(list, [], { organizationId: 'ana' }, parents, nameOf)
+  assert.equal(own.state.thresholds.cpu.mode, 'off')
+  assert.deepEqual(own.state.defaults.cpu, { warning_level: 80, critical_level: 90 })
+
+  const below = scopeRules(list, [], { organizationId: 'alt' }, parents, nameOf)
+  const row = hostRow({ kind: 'threshold', metric: 'cpu' }, below.state)
+  assert.deepEqual([row.pills[0].text, row.source, below.sources.thresholds.cpu], ['Kapalı', 'inherited', 'Ana Şirket'])
+  // Üstte kapalı bir eşiği özelleştirmek 0 değerlerinden başlamaz.
+  assert.equal(customizeItem({ kind: 'threshold', metric: 'cpu' }, below.state).thresholds.cpu.warning, '')
+})
+
+test('switching off creates or updates one row; the own row is removed to inherit again', () => {
+  const cpu = { kind: 'threshold', metric: 'cpu' } as const
+  const ram = { kind: 'threshold', metric: 'ram' } as const
+  const { state: saved, ids } = scopeRules(thresholds, status, { organizationId: 'alt' }, parents, nameOf)
+  assert.deepEqual(scopeSavePlan(saved, switchOffItem(ram, switchOffItem(cpu, saved)), ids).thresholds, [
+    { metric: 'cpu', op: 'create', body: { off: true } },
+    { metric: 'ram', op: 'update', id: 'x-ram', body: { off: true } },
+  ])
+  const stored = scopeRules([{ ...t('x-ram', 'ram', 0, 0, 'alt'), off: true }], [], { organizationId: 'alt' }, parents, nameOf)
+  assert.deepEqual(scopeSavePlan(stored.state, inheritItem(ram, stored.state), stored.ids).thresholds, [{ metric: 'ram', op: 'remove', id: 'x-ram' }])
 })

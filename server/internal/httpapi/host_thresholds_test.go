@@ -15,6 +15,7 @@ import (
 type thresholdLevels struct {
 	Warning  float64 `json:"warning_level"`
 	Critical float64 `json:"critical_level"`
+	Off      bool    `json:"off"`
 }
 
 type thresholdView struct {
@@ -86,10 +87,10 @@ func TestCustomThresholdOverridesTheDefaultForOneHostOnly(t *testing.T) {
 
 	// Varsayılan satırın kendisine x'in özel değerleri dokunmaz.
 	tx, ty := a.hostThresholds(root, x.ID)["cpu"], a.hostThresholds(root, y.ID)["cpu"]
-	if tx.Custom == nil || *tx.Custom != (thresholdLevels{20, 30}) || tx.Default == nil || *tx.Default != (thresholdLevels{50, 90}) {
+	if tx.Custom == nil || *tx.Custom != (thresholdLevels{Warning: 20, Critical: 30}) || tx.Default == nil || *tx.Default != (thresholdLevels{Warning: 50, Critical: 90}) {
 		t.Fatalf("x cpu = %+v", tx)
 	}
-	if ty.Custom != nil || ty.Default == nil || *ty.Default != (thresholdLevels{50, 90}) {
+	if ty.Custom != nil || ty.Default == nil || *ty.Default != (thresholdLevels{Warning: 50, Critical: 90}) {
 		t.Fatalf("y cpu = %+v, want default only", ty)
 	}
 
@@ -159,7 +160,7 @@ func TestHostThresholdsRequestValidationAndAtomicity(t *testing.T) {
 	}
 	a.expect(200, "PUT", path, root, map[string]any{"thresholds": map[string]any{"ram": nil}}, nil)
 	got = a.hostThresholds(root, c.ID)
-	if got["ram"].Custom != nil || got["cpu"].Custom == nil || *got["cpu"].Custom != (thresholdLevels{60, 70}) {
+	if got["ram"].Custom != nil || got["cpu"].Custom == nil || *got["cpu"].Custom != (thresholdLevels{Warning: 60, Critical: 70}) {
 		t.Fatalf("null on ram must remove only ram: %+v", got)
 	}
 
@@ -169,7 +170,7 @@ func TestHostThresholdsRequestValidationAndAtomicity(t *testing.T) {
 	if err := a.pool.QueryRow(context.Background(), `SELECT count(*) FROM host_custom_thresholds WHERE host_id = $1 AND metric_type = 'cpu'`, c.ID).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("cpu rows for the host = %d (err %v), want 1", rows, err)
 	}
-	if v := a.hostThresholds(root, c.ID)["cpu"]; *v.Custom != (thresholdLevels{61, 71}) {
+	if v := a.hostThresholds(root, c.ID)["cpu"]; *v.Custom != (thresholdLevels{Warning: 61, Critical: 71}) {
 		t.Fatalf("cpu = %+v", v)
 	}
 	if n := a.auditCount("host.update_thresholds"); n != 4 {
@@ -235,7 +236,7 @@ func TestCreatingAHostWithCustomThresholds(t *testing.T) {
 		t.Fatalf("create with thresholds: %d", code)
 	}
 	got := a.hostThresholds(root, c.ID)
-	if got["cpu"].Custom == nil || *got["cpu"].Custom != (thresholdLevels{30, 40}) || got["disk"].Custom == nil {
+	if got["cpu"].Custom == nil || *got["cpu"].Custom != (thresholdLevels{Warning: 30, Critical: 40}) || got["disk"].Custom == nil {
 		t.Fatalf("custom values not stored: %+v", got)
 	}
 	if got["ram"].Custom != nil || got["ram"].Default == nil {
@@ -303,7 +304,7 @@ func TestHostCreateAuditRecordsItsThresholds(t *testing.T) {
 	var parsed struct {
 		Thresholds map[string]thresholdLevels `json:"thresholds"`
 	}
-	if err := json.Unmarshal(details, &parsed); err != nil || parsed.Thresholds["cpu"] != (thresholdLevels{30, 40}) {
+	if err := json.Unmarshal(details, &parsed); err != nil || parsed.Thresholds["cpu"] != (thresholdLevels{Warning: 30, Critical: 40}) {
 		t.Fatalf("host.create audit details = %s (err %v), want the cpu 30/40 threshold", details, err)
 	}
 }

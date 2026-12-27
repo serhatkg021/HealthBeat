@@ -2,7 +2,7 @@
 // sunucu kapsamıyla aynı taslak biçimine (HostRuleState) çevrilir; böylece satırlar, düğmeler ve kaydet çubuğu ortaktır.
 // Kapsamın kendi satırı "özel", üstten gelen "varsayılan"dır. React yok; Node'un çalıştırıcısıyla birim test edilir.
 import type { MetricType, StatusRule, StatusRuleChanges, StatusRuleConfig, ThresholdConfig } from '../types/api.ts'
-import { emptySubjectDrafts, defaultDrafts, defaultSource, isMetricDirty, levelsDraft, orgChain, rowPayload, METRIC_TYPES, type Defaults, type ParentMap } from './thresholds.ts'
+import { emptySubjectDrafts, defaultDrafts, defaultSource, isMetricDirty, levelsOf, orgChain, ownDraft, scopeBody, METRIC_TYPES, type Defaults, type ParentMap } from './thresholds.ts'
 import { STATUS_RULES, inheritedForOrg, ruleChanges, scopeDrafts } from './statusRules.ts'
 import type { HostRuleState } from './hostRuleRows.ts'
 
@@ -26,12 +26,6 @@ export interface ScopeRules {
 
 const SYSTEM = 'Sistem'
 
-const levelsOf = (t: ThresholdConfig) => ({
-  warning_level: t.warning_level,
-  critical_level: t.critical_level,
-  ...(t.duration_seconds ? { duration_seconds: t.duration_seconds } : {}),
-})
-
 export function scopeRules(
   thresholds: ThresholdConfig[],
   status: StatusRuleConfig[],
@@ -47,7 +41,7 @@ export function scopeRules(
   for (const m of METRIC_TYPES) {
     const own = thresholds.find((t) => t.metric_type === m && (t.organization_id ?? undefined) === orgId)
     if (own) {
-      drafts[m] = { mode: 'custom', ...levelsDraft(levelsOf(own)) }
+      drafts[m] = ownDraft(levelsOf(own))
       ids[m] = own.id
     }
     // Organizasyon üst şirketinden (yoksa sistemden) devralır; sistemin üstünde bir şey yoktur.
@@ -111,8 +105,8 @@ export function hostSources(
 }
 
 export type ThresholdOp =
-  | { metric: MetricType; op: 'create'; body: ReturnType<typeof rowPayload> }
-  | { metric: MetricType; op: 'update'; id: string; body: ReturnType<typeof rowPayload> }
+  | { metric: MetricType; op: 'create'; body: ReturnType<typeof scopeBody> }
+  | { metric: MetricType; op: 'update'; id: string; body: ReturnType<typeof scopeBody> }
   | { metric: MetricType; op: 'remove'; id: string }
 
 export interface ScopeSavePlan {
@@ -128,7 +122,7 @@ export function scopeSavePlan(saved: HostRuleState, draft: HostRuleState, ids: S
     const after = draft.thresholds[m]
     if (!isMetricDirty(m, after, before)) continue
     const id = ids[m]
-    if (after.mode === 'custom') ops.push(id ? { metric: m, op: 'update', id, body: rowPayload(m, after) } : { metric: m, op: 'create', body: rowPayload(m, after) })
+    if (after.mode !== 'default') ops.push(id ? { metric: m, op: 'update', id, body: scopeBody(m, after) } : { metric: m, op: 'create', body: scopeBody(m, after) })
     else if (id) ops.push({ metric: m, op: 'remove', id })
   }
   const status = ruleChanges(saved.status, draft.status)

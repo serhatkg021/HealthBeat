@@ -83,6 +83,12 @@ func validateDuration(d int) error {
 }
 
 func (l ThresholdLevels) validate(metricType string) error {
+	if l.Off {
+		if l.WarningLevel != 0 || l.CriticalLevel != 0 || l.DurationSeconds != nil {
+			return errors.New("kapatılan eşiğe (off) seviye ya da süre verilmez")
+		}
+		return nil
+	}
 	if err := ValidateThresholdLevels(metricType, l.WarningLevel, l.CriticalLevel); err != nil {
 		return err
 	}

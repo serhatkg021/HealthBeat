@@ -55,11 +55,25 @@ type thresholdRequest struct {
 	CriticalLevel  float64    `json:"critical_level"`
 	// DurationSeconds: eşik kesintisiz bu kadar saniye aşılınca alert açılır; boş = hemen (bkz. model.DurationMetricTypes).
 	DurationSeconds *int `json:"duration_seconds"`
+	// Off true ise metrik bu organizasyonda (ve altındaki dalda) kapatılır, üst kapsamda tanımlı olsa da; seviye verilmez.
+	Off bool `json:"off"`
 }
+
+// errSystemThresholdOff: genel kapsamın üstünde kapatılacak bir şey yoktur; orada eşiği silmek aynı sonucu verir.
+var errSystemThresholdOff = errors.New("sistem kapsamında eşik kapatılmaz; eşiği silin")
 
 func (req *thresholdRequest) Validate() error {
 	if !model.ValidThresholdMetricType(req.MetricType) {
 		return errors.New("metric_type " + strings.Join(model.ThresholdMetricTypes, ", ") + " değerlerinden biri olmalı")
+	}
+	if req.Off {
+		switch {
+		case req.OrganizationID == nil:
+			return errSystemThresholdOff
+		case req.WarningLevel != 0 || req.CriticalLevel != 0 || req.DurationSeconds != nil:
+			return errors.New("off ile seviye ya da süre verilmez")
+		}
+		return nil
 	}
 	if err := model.ValidateThresholdLevels(req.MetricType, req.WarningLevel, req.CriticalLevel); err != nil {
 		return err
@@ -90,6 +104,7 @@ func (d *Deps) handleCreateThreshold(w http.ResponseWriter, r *http.Request) err
 		CriticalLevel:  req.CriticalLevel,
 
 		DurationSeconds: req.DurationSeconds,
+		Off:             req.Off,
 	})
 	if err != nil {
 		return storeError(err, "organizasyon bulunamadı", fail, "create threshold")
@@ -101,6 +116,7 @@ func (d *Deps) handleCreateThreshold(w http.ResponseWriter, r *http.Request) err
 		"warning_level":    threshold.WarningLevel,
 		"critical_level":   threshold.CriticalLevel,
 		"duration_seconds": threshold.DurationSeconds,
+		"off":              threshold.Off,
 	})
 	writeJSON(w, http.StatusCreated, threshold)
 	return nil
@@ -158,6 +174,49 @@ type updateThresholdRequest struct {
 	CriticalLevel *float64 `json:"critical_level"`
 	// DurationSeconds: verilmemiş = değişmez; null = kaldır (hemen); sayı = süre.
 	DurationSeconds json.RawMessage `json:"duration_seconds"`
+	// Off true eşiği bu organizasyonda kapatır (başka alan verilmez). Kapalı bir eşik iki seviye birlikte verilerek açılır.
+	Off bool `json:"off"`
+}
+
+// patch, isteği var olan eşiğe göre doğrular ve store değişikliğine çevirir.
+func (req updateThresholdRequest) patch(existing model.ThresholdConfig) (store.ThresholdPatch, error) {
+	setDuration, duration, err := req.duration()
+	if err != nil {
+		return store.ThresholdPatch{}, err
+	}
+	if req.Off {
+		switch {
+		case existing.OrganizationID == nil:
+			return store.ThresholdPatch{}, errSystemThresholdOff
+		case req.WarningLevel != nil || req.CriticalLevel != nil || setDuration:
+			return store.ThresholdPatch{}, errors.New("off ile seviye ya da süre verilmez")
+		}
+		off, zero := true, 0.0
+		return store.ThresholdPatch{WarningLevel: &zero, CriticalLevel: &zero, SetDuration: true, Off: &off}, nil
+	}
+	p := store.ThresholdPatch{WarningLevel: req.WarningLevel, CriticalLevel: req.CriticalLevel, SetDuration: setDuration, Duration: duration}
+	if existing.Off {
+		if req.WarningLevel == nil || req.CriticalLevel == nil {
+			return store.ThresholdPatch{}, errors.New("kapalı eşiği açmak için warning_level ve critical_level birlikte verilmeli")
+		}
+		off := false
+		p.Off = &off
+	}
+	// Seviyeleri GÜNCELLEMEDEN SONRAKİ hâlleriyle doğrula, ama yalnızca istek onları değiştiriyorsa:
+	// ilgisiz bir düzenleme eski verilerde başarısız olmamalı.
+	if req.WarningLevel != nil || req.CriticalLevel != nil {
+		warning, critical := existing.WarningLevel, existing.CriticalLevel
+		if req.WarningLevel != nil {
+			warning = *req.WarningLevel
+		}
+		if req.CriticalLevel != nil {
+			critical = *req.CriticalLevel
+		}
+		if err := model.ValidateThresholdLevels(existing.MetricType, warning, critical); err != nil {
+			return store.ThresholdPatch{}, err
+		}
+	}
+	return p, model.ValidateThresholdDuration(existing.MetricType, duration)
 }
 
 // duration, DurationSeconds'ı çözer: set false ise alan verilmemiştir.
@@ -190,31 +249,12 @@ func (d *Deps) handleUpdateThreshold(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	// Seviyeleri GÜNCELLEMEDEN SONRAKİ hâlleriyle doğrula, ama yalnızca istek onları değiştiriyorsa:
-	// ilgisiz bir düzenleme eski verilerde başarısız olmamalı.
-	if req.WarningLevel != nil || req.CriticalLevel != nil {
-		warning, critical := existing.WarningLevel, existing.CriticalLevel
-		if req.WarningLevel != nil {
-			warning = *req.WarningLevel
-		}
-		if req.CriticalLevel != nil {
-			critical = *req.CriticalLevel
-		}
-		if err := model.ValidateThresholdLevels(existing.MetricType, warning, critical); err != nil {
-			return badRequest(err.Error())
-		}
-	}
-	setDuration, duration, err := req.duration()
+	patch, err := req.patch(existing)
 	if err != nil {
 		return badRequest(err.Error())
 	}
-	if err := model.ValidateThresholdDuration(existing.MetricType, duration); err != nil {
-		return badRequest(err.Error())
-	}
 
-	threshold, err := d.thresholds.Update(r.Context(), id, store.ThresholdPatch{
-		WarningLevel: req.WarningLevel, CriticalLevel: req.CriticalLevel, SetDuration: setDuration, Duration: duration,
-	})
+	threshold, err := d.thresholds.Update(r.Context(), id, patch)
 	if err != nil {
 		return storeError(err, "eşik bulunamadı", fail, "update threshold")
 	}
@@ -224,6 +264,7 @@ func (d *Deps) handleUpdateThreshold(w http.ResponseWriter, r *http.Request) err
 		"warning_level":    threshold.WarningLevel,
 		"critical_level":   threshold.CriticalLevel,
 		"duration_seconds": threshold.DurationSeconds,
+		"off":              threshold.Off,
 	})
 	writeJSON(w, http.StatusOK, threshold)
 	return nil

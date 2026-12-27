@@ -70,7 +70,7 @@ func TestPerContainerRestartThresholdsEndToEndOverTheAPI(t *testing.T) {
 		"thresholds":           map[string]any{},
 		"container_thresholds": map[string]any{"batch": map[string]any{"warning_level": 50, "critical_level": 100}},
 	}, nil)
-	if got := a.containerThresholds(root, c.ID); len(got) != 1 || got["batch"] != (thresholdLevels{50, 100}) {
+	if got := a.containerThresholds(root, c.ID); len(got) != 1 || got["batch"] != (thresholdLevels{Warning: 50, Critical: 100}) {
 		t.Fatalf("container thresholds = %v", got)
 	}
 	if v := a.hostThresholds(root, c.ID)["docker_restart"]; v.Custom != nil {
@@ -169,7 +169,7 @@ func TestContainerThresholdPermissionsAndCreation(t *testing.T) {
 	a.expect(200, "PUT", p(mine), adminTok, body, nil)
 	a.expect(403, "PUT", p(theirs), adminTok, body, nil)
 	a.expect(403, "PUT", p(mine), opTok, body, nil)
-	if got := a.containerThresholds(opTok, mine.ID); got["web"] != (thresholdLevels{1, 2}) {
+	if got := a.containerThresholds(opTok, mine.ID); got["web"] != (thresholdLevels{Warning: 1, Critical: 2}) {
 		t.Fatalf("an operator must be able to read their host's container thresholds: %v", got)
 	}
 	if got := a.containerThresholds(root, theirs.ID); len(got) != 0 {
@@ -187,7 +187,7 @@ func TestContainerThresholdPermissionsAndCreation(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("create with container thresholds: %d", code)
 	}
-	if got := a.containerThresholds(root, c.ID); len(got) != 1 || got["db"] != (thresholdLevels{5, 9}) {
+	if got := a.containerThresholds(root, c.ID); len(got) != 1 || got["db"] != (thresholdLevels{Warning: 5, Critical: 9}) {
 		t.Fatalf("stored = %v, want only db (null entries are ignored)", got)
 	}
 	var before, after int

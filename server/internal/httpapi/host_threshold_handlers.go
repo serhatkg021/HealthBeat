@@ -15,14 +15,27 @@ type thresholdLevelsInput struct {
 	WarningLevel    *float64 `json:"warning_level"`
 	CriticalLevel   *float64 `json:"critical_level"`
 	DurationSeconds *int     `json:"duration_seconds"` // boş = hemen
+	// Off true ise eşik bu kapsamda kapatılır; başka alan verilmez.
+	Off bool `json:"off"`
 }
 
-func (in thresholdLevelsInput) levels() *model.ThresholdLevels {
-	return &model.ThresholdLevels{WarningLevel: *in.WarningLevel, CriticalLevel: *in.CriticalLevel, DurationSeconds: in.DurationSeconds}
+// levels, girdiyi modele çevirir. Kapatmada (off) seviye verilmez; aksi halde ikisi de zorunludur (hint, hata metnindeki
+// null açıklamasıdır).
+func (in thresholdLevelsInput) levels(hint string) (*model.ThresholdLevels, error) {
+	if in.Off {
+		if in.WarningLevel != nil || in.CriticalLevel != nil || in.DurationSeconds != nil {
+			return nil, errors.New("off ile seviye ya da süre verilmez")
+		}
+		return &model.ThresholdLevels{Off: true}, nil
+	}
+	if in.WarningLevel == nil || in.CriticalLevel == nil {
+		return nil, fmt.Errorf("warning_level ve critical_level birlikte verilmeli (%s)", hint)
+	}
+	return &model.ThresholdLevels{WarningLevel: *in.WarningLevel, CriticalLevel: *in.CriticalLevel, DurationSeconds: in.DurationSeconds}, nil
 }
 
 // thresholdOverridesInput, model.ThresholdOverrides'ın tel biçimidir: metrik türü ->
-// null (varsayılanı kullan) ya da {warning_level, critical_level} (özel).
+// null (varsayılanı kullan), {warning_level, critical_level} (özel) ya da {off: true} (bu sunucuda kapalı).
 type thresholdOverridesInput map[string]*thresholdLevelsInput
 
 func (in thresholdOverridesInput) toOverrides() (model.ThresholdOverrides, error) {
@@ -32,10 +45,11 @@ func (in thresholdOverridesInput) toOverrides() (model.ThresholdOverrides, error
 			out[metricType] = nil
 			continue
 		}
-		if levels.WarningLevel == nil || levels.CriticalLevel == nil {
-			return nil, fmt.Errorf("%s: warning_level ve critical_level birlikte verilmeli (ya da varsayılan için null)", metricType)
+		l, err := levels.levels("ya da varsayılan için null")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", metricType, err)
 		}
-		out[metricType] = levels.levels()
+		out[metricType] = l
 	}
 	if err := out.Validate(); err != nil {
 		return nil, err
@@ -44,7 +58,7 @@ func (in thresholdOverridesInput) toOverrides() (model.ThresholdOverrides, error
 }
 
 // hostThresholdView, bir host için bir metriğin eşik durumudur: varsayılan olarak ne
-// alacağı ve varsa kendi özel değerleri. Ayarlıysa özel olan kazanır.
+// alacağı ve varsa kendi özel değerleri. Ayarlıysa özel olan kazanır; geçerli olanda off true ise metrik alert üretmez.
 type hostThresholdView struct {
 	MetricType string                 `json:"metric_type"`
 	Default    *model.ThresholdLevels `json:"default"`
@@ -112,10 +126,11 @@ func (in thresholdSubjectsInput) toLevels() (map[string]*model.ThresholdLevels, 
 			out[subject] = nil
 			continue
 		}
-		if levels.WarningLevel == nil || levels.CriticalLevel == nil {
-			return nil, fmt.Errorf("%s: warning_level ve critical_level birlikte verilmeli (ya da null)", subject)
+		l, err := levels.levels("ya da null")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", subject, err)
 		}
-		out[subject] = levels.levels()
+		out[subject] = l
 	}
 	return out, nil
 }
@@ -231,15 +246,15 @@ type setHostThresholdsRequest struct {
 
 func (req *setHostThresholdsRequest) Validate() error {
 	if req.Thresholds == nil {
-		return errors.New(`"thresholds" zorunlu: metrik türü -> null (varsayılan) ya da {warning_level, critical_level} nesnesi`)
+		return errors.New(`"thresholds" zorunlu: metrik türü -> null (varsayılan), {warning_level, critical_level} ya da {off: true} nesnesi`)
 	}
 	return nil
 }
 
 // handleSetHostThresholds, PUT /api/v1/hosts/:id/thresholds'u sunar. Gövde
 // {"thresholds": {"cpu": {"warning_level": 70, "critical_level": 85}, "ram": null}}
-// biçimindedir: bir çift o metrik için host'ın özel eşiğini ayarlar, null onu kaldırır
-// (varsayılana döner) ve dışarıda bırakılan metriklere dokunulmaz. İsteğe bağlı
+// biçimindedir: bir çift o metrik için host'ın özel eşiğini ayarlar, {"off": true} onu bu host'ta kapatır (varsayılan
+// tanımlı olsa da), null özel ayarı kaldırır (varsayılana döner) ve dışarıda bırakılan metriklere dokunulmaz. İsteğe bağlı
 // "mount_thresholds" aynı şekilde mount yolu başına çalışır ({"/storage": {...}, "/": null}); "subject_thresholds"
 // protokol 4 türlerinde konu başına ({"disk_latency": {"sda": {...}}, "temperature": {"coretemp/Package id 0": null}}).
 // Seviyelere isteğe bağlı "duration_seconds" eklenebilir (yalnızca süre koşulu destekleyen türlerde).

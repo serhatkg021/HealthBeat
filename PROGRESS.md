@@ -4,7 +4,11 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-27 — **Paket testi indirme hatalarına dayanıklı** (agent): `shadow-utils` kurulu imajlarda
+**Son güncelleme:** 2026-12-27 — **Eşikler kapatılabiliyor** (server ve panel): organizasyonda ya da sunucuda
+kapatılan eşik üst kapsamdan devralınmıyor ve alert üretmiyor; konuya özel eşikler geçerli kalıyor. Alert kurallarında
+eşik ve durum kuralı satırlarına "Kapat" eklendi; satırların telefon görünümü düzeltildi. Migration `000011`.
+healthbeat-dev'de denendi.
+Önceki: 2026-12-27 — **Paket testi indirme hatalarına dayanıklı** (agent): `shadow-utils` kurulu imajlarda
 `dnf` depo bilgisini indirmiyor, imaj indirme en çok üç kez deneniyor, düşen denetimin ayrıntısı da yazılıyor. Paketler
 değişmedi. Bağımlılığın depodan kurulması yalnızca Amazon Linux 2023'te sınanıyor.
 Önceki: 2026-12-27 — **Kurulum betiği testi sağlamlaştırıldı** (agent): portlar boş olduğu denenerek

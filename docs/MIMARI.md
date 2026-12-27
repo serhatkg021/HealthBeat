@@ -273,6 +273,8 @@ Agent–server sürüm/protokol sözleşmesi: `docs/COMPATIBILITY.md`.
 - **Eşik çözümleme (en özel olan kazanır):** sunucunun kendi eşiği (metrik ya da mount/container/disk/sensör/servis başına)
   → sunucunun organizasyonunun varsayılanı → üst şirketlerin varsayılanı (en yakın önce) → genel varsayılan. Hiçbiri yoksa o
   metrik alert üretmez; eşik sonradan kaldırılırsa o türün açık alert'leri sonraki raporda çözülür.
+  Bir kapsamda kapatılan eşik (`is_off`) devralmayı orada durdurur: daha üstteki değere düşülmez, daha yakındaki bir değer
+  yine kazanır, mount/container/disk/sensör/servis eşikleri geçerli kalır. Genel eşik kapatılmaz, silinir.
 - **Sayısal alert türleri:** CPU, RAM, disk (mount başına), docker restart (container başına) ve protokol 4 ile disk
   gecikmesi (disk başına), sıcaklık (sensör başına), servis yeniden başlatma döngüsü (izlenen servisin son 10 dakikadaki
   yeniden başlatma sayısı) ve saat farkı. **Süre koşulu** yalnızca protokol 4 türlerinde: eşik `duration_seconds` kadar
@@ -386,8 +388,9 @@ Agent–server sürüm/protokol sözleşmesi: `docs/COMPATIBILITY.md`.
 - **Alert kuralları** sayfası eşikleri, durum kurallarını ve disk alert seçimini sistem / organizasyon / sunucu kapsamında tek
   yerde düzenler. Üç kapsamda da kurallar konuya göre gruplanır (solda konu menüsü: CPU ve bellek, Disk, Sıcaklık, Servisler,
   Container, Saat, Sistem bakımı, Erişilebilirlik); bir konunun eşiği, durum kuralı, seçimi ve konuya özel değerleri yan
-  yanadır. Devralınan değerin kaynağı (sistem ya da hangi organizasyon) yazılır; kapsamdaki değişiklikler tek Kaydet ile
-  birlikte kaydedilir. Konu kataloğu `server/panel/src/pages/ruleTopics.ts`'tedir: yeni bir eşik türü ya da durum kuralı
+  yanadır. Devralınan değerin kaynağı (sistem ya da hangi organizasyon) yazılır; organizasyon ve sunucuda "Kapat" kuralı o
+  kapsamda kapatır, "Devral" kapsamın kendi ayarını kaldırır; kapsamdaki değişiklikler tek Kaydet ile birlikte kaydedilir.
+  Konu kataloğu `server/panel/src/pages/ruleTopics.ts`'tedir: yeni bir eşik türü ya da durum kuralı
   bir konuya eklenmezse panel testi kırılır. **Bildirim** sayfası kanalları, bildirim kurallarını (sistem / organizasyon /
   sunucu) ve kişileri (sistem kişileri, organizasyonların iletişim kişileri) toplar.
 - **Bakım pencereleri** sayfası (Alert Yönetimi altında): pencere listesi (tür, kapsam sayısı, süren / sıradaki / son

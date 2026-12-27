@@ -71,7 +71,7 @@ export function ThresholdFields({
             <Radio name={name} checked={draft.mode === 'default'} onSelect={() => setMode('default')} disabled={disabled}>
               Varsayılan{' '}
               <span className="muted">
-                {def ? `(${formatLevels(m.type, def)})` : '(tanımlı değil — bu metrik için alert üretilmez)'}
+                {def ? `(${def.off ? 'kapalı — bu metrik için alert üretilmez' : formatLevels(m.type, def)})` : '(tanımlı değil — bu metrik için alert üretilmez)'}
               </span>
             </Radio>
             <Radio name={name} checked={draft.mode === 'custom'} onSelect={() => setMode('custom')} disabled={disabled}>

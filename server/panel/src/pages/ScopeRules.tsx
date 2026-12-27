@@ -4,7 +4,21 @@ import { statusRulesApi, thresholdsApi } from '../api/endpoints'
 import { useAuth } from '../auth/AuthContext'
 import { InfoTip } from '../components/InfoTip'
 import type { MetricType, Organization } from '../types/api'
-import { changedKeys, customizeItem, hostProblems, hostRow, hostSummary, inheritItem, inheritedText, revertItem, type HostRuleState, type RuleRowView } from './hostRuleRows'
+import {
+  canSwitchOff,
+  changedKeys,
+  customizeItem,
+  hostProblems,
+  hostRow,
+  hostSummary,
+  inheritItem,
+  inheritedText,
+  isOwnOff,
+  revertItem,
+  switchOffItem,
+  type HostRuleState,
+  type RuleRowView,
+} from './hostRuleRows'
 import { StatusDurationField, StatusLevelField, ThresholdDurationField, ThresholdLevelFields } from './RuleEditors'
 import { RuleButtons, RuleRow, RuleSaveBar, RuleTopicLayout, type TopicMenuItem } from './RuleTopics'
 import { TOPICS, itemKey, ruleCount, topicHasChanges, topicInfo, topicItems, type TopicId, type TopicItem } from './ruleTopics'
@@ -90,7 +104,7 @@ export function ScopeRules({ target, topic, onTopic }: { target: ScopeTarget; to
     for (const op of plan.thresholds) {
       try {
         if (op.op === 'create') {
-          await thresholdsApi.create({ organization_id: organizationId, metric_type: op.metric, ...op.body, duration_seconds: op.body.duration_seconds ?? undefined })
+          await thresholdsApi.create({ organization_id: organizationId, metric_type: op.metric, ...op.body })
         } else if (op.op === 'update') {
           await thresholdsApi.update(op.id, op.body)
         } else {
@@ -140,6 +154,10 @@ export function ScopeRules({ target, topic, onTopic }: { target: ScopeTarget; to
     const key = itemKey(item)
     const changed = changes.has(key)
     const editingOpen = open.has(key) || changed
+    const customize = () => {
+      edit(customizeItem(item, draft))
+      toggle(key, true)
+    }
     const buttons = (own: boolean, editing: boolean) =>
       canEdit ? (
         <RuleButtons
@@ -152,12 +170,18 @@ export function ScopeRules({ target, topic, onTopic }: { target: ScopeTarget; to
             edit(revertItem(item, saved, draft))
             toggle(key, false)
           }}
-          onEdit={() => toggle(key, true)}
+          onEdit={isOwnOff(item, draft) ? customize : () => toggle(key, true)}
           onInherit={() => edit(inheritItem(item, draft))}
-          onCustomize={() => {
-            edit(customizeItem(item, draft))
-            toggle(key, true)
-          }}
+          onCustomize={customize}
+          // Sistemin üstünde kapatılacak bir değer yoktur: orada "Kaldır" aynı sonucu verir.
+          onSwitchOff={
+            !system && canSwitchOff(item, draft)
+              ? () => {
+                  edit(switchOffItem(item, draft))
+                  toggle(key, false)
+                }
+              : undefined
+          }
         />
       ) : undefined
     const sourceText = (from: string | undefined) => (row.source === 'own' ? ownText : inheritedText(row, from))
@@ -165,8 +189,8 @@ export function ScopeRules({ target, topic, onTopic }: { target: ScopeTarget; to
     if (item.kind === 'threshold') {
       const m = item.metric
       const d = draft.thresholds[m]
-      const own = d.mode === 'custom'
-      const editing = canEdit && own && editingOpen
+      const own = d.mode !== 'default'
+      const editing = canEdit && d.mode === 'custom' && editingOpen
       const set = (next: typeof d) => edit({ ...draft, thresholds: { ...draft.thresholds, [m]: next } })
       return (
         <RuleRow
@@ -185,7 +209,7 @@ export function ScopeRules({ target, topic, onTopic }: { target: ScopeTarget; to
       const r = item.rule
       const d = draft.status[r]
       const own = d.level !== ''
-      const editing = canEdit && own && editingOpen
+      const editing = canEdit && own && (open.has(key) || (changed && d.level !== 'off'))
       const set = (next: typeof d) => edit({ ...draft, status: { ...draft.status, [r]: next } })
       return (
         <RuleRow
@@ -225,7 +249,7 @@ export function ScopeRules({ target, topic, onTopic }: { target: ScopeTarget; to
               </strong>
               <InfoTip label="Organizasyon kuralları">
                 Tanımlanmayan değer üst şirketten, o da yoksa sistemden devralınır. Alt organizasyonlar ve sunucular bu değerleri devralır;
-                bir sunucunun kendi değeri her zaman önceliklidir.
+                bir sunucunun kendi değeri her zaman önceliklidir. “Kapat” kuralı bu organizasyonda ve altındakilerde kapatır.
               </InfoTip>
             </div>
           </>

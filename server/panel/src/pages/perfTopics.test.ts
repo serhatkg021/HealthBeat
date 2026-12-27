@@ -158,6 +158,7 @@ test('rule lines say name, value, duration and source; subject values are counte
     source: 'Devralındı · E2E Org',
     extra: '',
     on: true,
+    switchedOff: false,
     tone: 'accent',
   })
   assert.deepEqual(ruleLine(hostRow({ kind: 'threshold', metric: 'disk_latency' }, state)), {
@@ -167,12 +168,13 @@ test('rule lines say name, value, duration and source; subject values are counte
     source: 'Bu sunucu',
     extra: '+1 diske özel',
     on: true,
+    switchedOff: false,
     tone: 'accent',
   })
   const oom = ruleLine(hostRow({ kind: 'status', rule: 'oom_kill' }, state))
   assert.deepEqual([oom.value, oom.source, oom.tone], ['Uyarı', 'Devralındı', 'warning'])
   const off = ruleLine(hostRow({ kind: 'status', rule: 'fs_readonly' }, state))
-  assert.deepEqual([off.name, off.on, off.value, off.source], ['Dosya sistemi salt okunur', false, '', ''])
+  assert.deepEqual([off.name, off.on, off.switchedOff, off.value, off.source], ['Dosya sistemi salt okunur', false, false, '', ''])
 })
 
 test('open alerts are counted per topic with the worst level; other alert types stay out', () => {
@@ -188,4 +190,24 @@ test('open alerts are counted per topic with the worst level; other alert types 
   )
   // Bir konuya eşlenen her alert türü o konunun kurallarından gelir (yanlış konuya nokta düşmez).
   for (const [type, topic] of Object.entries(ALERT_TOPIC)) if (topic) assert.ok(PERF_TOPICS.some((t) => t.id === topic), type)
+})
+
+test('a switched-off rule is told apart from one that nobody defined', () => {
+  const state = hostRuleState(
+    {
+      thresholds: [
+        { metric_type: 'cpu', default: { warning_level: 80, critical_level: 90 }, custom: { warning_level: 0, critical_level: 0, off: true } },
+        { metric_type: 'ram', default: null, custom: null },
+      ],
+      mount_thresholds: [],
+      container_thresholds: [],
+      subject_thresholds: [],
+    },
+    [],
+    null,
+    null,
+  )
+  const cpu = ruleLine(hostRow({ kind: 'threshold', metric: 'cpu' }, state))
+  assert.deepEqual([cpu.on, cpu.switchedOff, cpu.value], [false, true, ''])
+  assert.equal(ruleLine(hostRow({ kind: 'threshold', metric: 'ram' }, state)).switchedOff, false)
 })

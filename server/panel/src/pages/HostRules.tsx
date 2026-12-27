@@ -6,6 +6,7 @@ import { InfoTip } from '../components/InfoTip'
 import { useAuth } from '../auth/AuthContext'
 import type { DiskUsage, Organization, OverviewHost, SubjectMetricType } from '../types/api'
 import {
+  canSwitchOff,
   changedKeys,
   customizeItem,
   hostProblems,
@@ -15,8 +16,10 @@ import {
   hostSummary,
   inheritItem,
   inheritedText,
+  isOwnOff,
   keepFailed,
   revertItem,
+  switchOffItem,
   type HostRuleState,
   type RuleRowView,
   type SavePart,
@@ -225,6 +228,10 @@ export function HostRules({
   // Eşik ve durum satırlarının ortak düğmeleri.
   function ruleButtons(item: TopicItem, key: string, own: boolean, editing: boolean, changed: boolean) {
     if (!canEdit || !saved || !draft) return undefined
+    const customize = () => {
+      edit(customizeItem(item, draft))
+      toggle(key, true)
+    }
     return (
       <RuleButtons
         own={own}
@@ -235,12 +242,17 @@ export function HostRules({
           edit(revertItem(item, saved, draft))
           toggle(key, false)
         }}
-        onEdit={() => toggle(key, true)}
+        onEdit={isOwnOff(item, draft) ? customize : () => toggle(key, true)}
         onInherit={() => edit(inheritItem(item, draft))}
-        onCustomize={() => {
-          edit(customizeItem(item, draft))
-          toggle(key, true)
-        }}
+        onCustomize={customize}
+        onSwitchOff={
+          canSwitchOff(item, draft)
+            ? () => {
+                edit(switchOffItem(item, draft))
+                toggle(key, false)
+              }
+            : undefined
+        }
       />
     )
   }
@@ -254,9 +266,9 @@ export function HostRules({
     if (item.kind === 'threshold') {
       const m = item.metric
       const d = draft.thresholds[m]
-      const own = d.mode === 'custom'
+      const own = d.mode !== 'default'
       const setMetric = (next: typeof d) => edit({ ...draft, thresholds: { ...draft.thresholds, [m]: next } })
-      const editing = canEdit && own && (isOpen || changed)
+      const editing = canEdit && d.mode === 'custom' && (isOpen || changed)
       const kind = subjectKind(item)
       const stripKey = `şerit:${key}`
       const parts = kind ? subjectParts(kind, draft, suggestions) : null
@@ -286,7 +298,7 @@ export function HostRules({
                   disabled={saving}
                 />
                 <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => toggle(stripKey, false)}>
-                  Kapat
+                  Bitti
                 </button>
               </div>
             ) : (
@@ -312,7 +324,7 @@ export function HostRules({
       const d = draft.status[r]
       const own = d.level !== ''
       const setRule = (next: typeof d) => edit({ ...draft, status: { ...draft.status, [r]: next } })
-      const editing = canEdit && own && (isOpen || changed)
+      const editing = canEdit && own && (isOpen || (changed && d.level !== 'off'))
       return (
         <RuleRow
           key={key}
@@ -395,7 +407,8 @@ export function HostRules({
           </strong>
           <InfoTip label="Sunucu kuralları">
             Hiçbir kapsamda tanımlanmayan kural kapalıdır. “Devralındı”: değer sistemden ya da organizasyondan gelir; “Özelleştir” yalnızca
-            bu sunucu için değer verir.
+            bu sunucu için değer verir, “Kapat” kuralı bu sunucuda kapatır, “Devral” ikisini de geri alır. Konuya özel değerler kural
+            kapalıyken de geçerlidir.
           </InfoTip>
         </div>
         {notice && changes.size === 0 && (

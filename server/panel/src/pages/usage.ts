@@ -12,12 +12,20 @@ export function usageTone(value: number, levels: ThresholdLevels | null | undefi
   return 'good'
 }
 
-// Bir metriğin sunucu için geçerli eşiği: özel değer varsa o, yoksa varsayılan; ikisi de yoksa null
-// (metrik için eşik tanımlı değil: alert üretmez, çubukta eşik işareti gösterilmez).
-export function effectiveLevels(views: HostThresholdView[] | undefined, metric: MetricType): ThresholdLevels | null {
+const effectiveView = (views: HostThresholdView[] | undefined, metric: MetricType): ThresholdLevels | null => {
   const v = views?.find((x) => x.metric_type === metric)
   return v?.custom ?? v?.default ?? null
 }
+
+// Bir metriğin sunucu için geçerli eşiği: özel değer varsa o, yoksa varsayılan; ikisi de yoksa ya da geçerli olan
+// kapatılmışsa null (alert üretmez, çubukta eşik işareti gösterilmez).
+export function effectiveLevels(views: HostThresholdView[] | undefined, metric: MetricType): ThresholdLevels | null {
+  const levels = effectiveView(views, metric)
+  return levels?.off ? null : levels
+}
+
+// Metrik bu sunucuda ya da devraldığı kapsamda kapatılmış mı ("tanımlı değil"den ayırmak için).
+export const isSwitchedOff = (views: HostThresholdView[] | undefined, metric: MetricType): boolean => effectiveView(views, metric)?.off === true
 
 // Bir mount'un eşiği: kendi özel değeri varsa o, yoksa sunucunun disk eşiği.
 export function mountLevels(

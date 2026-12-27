@@ -547,6 +547,8 @@ type ThresholdLevels struct {
 	WarningLevel    float64 `json:"warning_level"`
 	CriticalLevel   float64 `json:"critical_level"`
 	DurationSeconds *int    `json:"duration_seconds,omitempty"`
+	// Off, eşiği bu kapsamda kapatır: üst kapsamda tanımlı olsa da metrik alert üretmez. Seviyeler o zaman 0'dır.
+	Off bool `json:"off,omitempty"`
 }
 
 // ThresholdOverrides bir host'ın kendi eşikleridir, metrik türüne göre. Nil değer
@@ -595,6 +597,9 @@ func validateSubjectLevels(m map[string]*ThresholdLevels, metricType string, wha
 		}
 		if levels == nil {
 			continue
+		}
+		if levels.Off {
+			return fmt.Errorf("%s: konuya özel eşik kapatılamaz (kaldırmak için null verin)", subject)
 		}
 		if err := levels.validate(metricType); err != nil {
 			return fmt.Errorf("%s: %w", subject, err)
@@ -658,9 +663,11 @@ type ThresholdConfig struct {
 	WarningLevel  float64 `json:"warning_level"`
 	CriticalLevel float64 `json:"critical_level"`
 	// DurationSeconds, eşiğin kesintisiz bu kadar saniye aşılınca alert açmasıdır; nil = hemen.
-	DurationSeconds *int      `json:"duration_seconds,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	DurationSeconds *int `json:"duration_seconds,omitempty"`
+	// Off, eşiğin bu kapsamda kapatıldığını bildirir (bkz. ThresholdLevels.Off).
+	Off       bool      `json:"off,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 const (
