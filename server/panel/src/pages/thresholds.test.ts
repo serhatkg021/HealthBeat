@@ -472,3 +472,15 @@ test('suggestions: disks with measured I/O, sensors with their hardware limits',
   assert.equal(notes['odd'].levels, undefined, 'an unordered pair is not offered')
   assert.deepEqual(draftLevels('temperature', { warning: '85', critical: '100', duration: emptyDuration() }), { warning_level: 85, critical_level: 100 })
 })
+
+test('switched-off defaults: shown as off in the wizard, never offered as a 0 / 0 starting point', () => {
+  const list: ThresholdConfig[] = [
+    { id: 'g', metric_type: 'cpu', warning_level: 80, critical_level: 90, created_at: '', updated_at: '' },
+    { id: 'o', metric_type: 'cpu', warning_level: 0, critical_level: 0, off: true, organization_id: 'o1', created_at: '', updated_at: '' },
+  ]
+  const defaults = effectiveDefaults(list, 'o1')
+  assert.equal(defaults.cpu?.off, true, 'the off of the organization stops the system value')
+  assert.equal(describeDraft('cpu', defaultDrafts().cpu, defaults), 'Varsayılan: Kapalı')
+  assert.equal(withMode(defaultDrafts(), 'cpu', 'custom', defaults).cpu.warning, '')
+  assert.equal(serverLevels('cpu', defaultDrafts().cpu, defaults), undefined)
+})

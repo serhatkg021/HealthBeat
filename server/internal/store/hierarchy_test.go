@@ -236,6 +236,85 @@ func TestThresholdsAreInheritedFromTheNearestAncestor(t *testing.T) {
 	}
 }
 
+// Kapatılmış eşik devralmayı kendi kapsamında durdurur: daha uzaktaki bir varsayılana düşülmez, daha yakındaki bir değer
+// yine kazanır, konuya özel eşikler çalışmaya devam eder ve kapatma kaldırılınca kapsam yeniden devralır.
+func TestSwitchedOffThresholdStopsInheritance(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	th := store.NewThresholds(pool)
+
+	holding := testdb.Org(t, pool, "holding")
+	acme := testdb.ChildOrg(t, pool, "acme", holding)
+	ist := testdb.ChildOrg(t, pool, "acme-ist", acme)
+	host := testdb.PushHost(t, pool, ist, "web", "h")
+	holdingHost := testdb.PushHost(t, pool, holding, "web", "h")
+	testdb.Threshold(t, pool, nil, nil, "disk", 90, 99)
+	testdb.Threshold(t, pool, &holding, nil, "disk", 85, 95)
+
+	// expect, sunucunun geçerli disk uyarı seviyesidir; 0 = eşik yok.
+	expect := func(when string, hostID, orgID uuid.UUID, want float64) {
+		t.Helper()
+		c, found, err := th.Resolve(ctx, hostID, orgID, model.MetricTypeDisk)
+		if err != nil || found != (want != 0) || c.WarningLevel != want {
+			t.Fatalf("%s: warning=%v found=%v err=%v, want %v", when, c.WarningLevel, found, err, want)
+		}
+	}
+	set := func(levels *model.ThresholdLevels) {
+		t.Helper()
+		if err := th.SetHostOverrides(ctx, host, model.ThresholdOverrides{model.MetricTypeDisk: levels}, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect("inherited", host, ist, 85)
+
+	// Üst organizasyonda kapalı: alt daldaki sunucu etkilenir, daha üstteki etkilenmez.
+	parentOff, err := th.Create(ctx, store.CreateThresholdParams{OrganizationID: &acme, MetricType: model.MetricTypeDisk, Off: true})
+	if err != nil || !parentOff.Off {
+		t.Fatalf("switching off for the parent: %+v err=%v", parentOff, err)
+	}
+	expect("off in the parent", host, ist, 0)
+	expect("above the switched-off organization", holdingHost, holding, 85)
+	if def, err := th.DefaultsFor(ctx, ist); err != nil || !def["disk"].Off {
+		t.Fatalf("DefaultsFor = %+v err=%v, want disk off", def, err)
+	}
+
+	// Daha yakın bir değer kapatmayı ezer; önce organizasyonunki, sonra sunucununki.
+	own, err := th.Create(ctx, store.CreateThresholdParams{OrganizationID: &ist, MetricType: model.MetricTypeDisk, WarningLevel: 70, CriticalLevel: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect("own organization over the parent's off", host, ist, 70)
+	set(&model.ThresholdLevels{Off: true})
+	expect("off on the host", host, ist, 0)
+
+	// Kapalıyken bile mount'un kendi eşiği geçerlidir.
+	testdb.MountThreshold(t, pool, host, "/yedek", 95, 98)
+	all, err := th.ResolveHost(ctx, host, ist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := all.Metric(model.MetricTypeDisk).For("/yedek"); !ok || c.WarningLevel != 95 {
+		t.Fatalf("mount with its own threshold = %+v found=%v, want 95", c, ok)
+	}
+	if c, ok := all.Metric(model.MetricTypeDisk).For("/"); ok {
+		t.Fatalf("mount without its own threshold = %+v, want none", c)
+	}
+
+	set(&model.ThresholdLevels{WarningLevel: 50, CriticalLevel: 60})
+	expect("host value replaces off", host, ist, 50)
+	set(&model.ThresholdLevels{Off: true})
+	set(nil)
+	expect("host inherits again", host, ist, 70)
+	if err := th.Delete(ctx, own.ID); err != nil {
+		t.Fatal(err)
+	}
+	expect("back to the parent's off", host, ist, 0)
+	if err := th.Delete(ctx, parentOff.ID); err != nil {
+		t.Fatal(err)
+	}
+	expect("nothing switched off any more", host, ist, 85)
+}
+
 // Sistem kişileri organizasyonsuzdur: organizasyon listelerinde görünmez, yöneticisi olmaz, e-postaları kendi aralarında
 // (büyük/küçük harf duyarsız) tekildir; silinince alıcı oldukları kurallar da gider.
 func TestSystemContacts(t *testing.T) {

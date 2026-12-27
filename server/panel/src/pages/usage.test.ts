@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clampPct, containerLevels, effectiveLevels, mountLevels, pctText, usageAriaLabel, usageTone } from './usage.ts'
+import { clampPct, containerLevels, effectiveLevels, isSwitchedOff, mountLevels, pctText, usageAriaLabel, usageTone } from './usage.ts'
 import type { HostThresholdView } from '../types/api.ts'
 
 const lv = (warning_level: number, critical_level: number) => ({ warning_level, critical_level })
@@ -34,6 +34,20 @@ test('effectiveLevels: a custom value wins over the default; nothing defined is 
   assert.equal(effectiveLevels(views, 'docker_restart'), null)
   assert.equal(effectiveLevels(undefined, 'cpu'), null)
   assert.equal(effectiveLevels([], 'cpu'), null)
+})
+
+test('a switched-off threshold gives no levels, so nothing turns red; a mount keeps its own', () => {
+  const off = { ...lv(0, 0), off: true }
+  const list: HostThresholdView[] = [
+    { metric_type: 'cpu', default: lv(70, 90), custom: off },
+    { metric_type: 'disk', default: off, custom: null },
+    { metric_type: 'ram', default: off, custom: lv(60, 75) },
+  ]
+  assert.equal(effectiveLevels(list, 'cpu'), null)
+  assert.equal(mountLevels(list, [{ mount: '/yedek', custom: lv(95, 98) }], '/'), null)
+  assert.deepEqual(mountLevels(list, [{ mount: '/yedek', custom: lv(95, 98) }], '/yedek'), lv(95, 98))
+  assert.deepEqual(effectiveLevels(list, 'ram'), lv(60, 75), 'the nearer value wins over an off above')
+  assert.deepEqual([isSwitchedOff(list, 'cpu'), isSwitchedOff(list, 'disk'), isSwitchedOff(list, 'ram'), isSwitchedOff(list, 'temperature')], [true, true, false, false])
 })
 
 test('mountLevels: a mount with its own threshold uses it, others follow the server disk threshold', () => {

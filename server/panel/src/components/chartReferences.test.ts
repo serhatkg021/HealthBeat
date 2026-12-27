@@ -11,7 +11,9 @@ test('a host value wins over the inherited one; nothing is drawn when undefined'
     { metric_type: 'cpu', default: { warning_level: 60, critical_level: 90 }, custom: null },
     { metric_type: 'ram', default: { warning_level: 80, critical_level: 95 }, custom: { warning_level: 70, critical_level: 85 } },
     { metric_type: 'disk', default: null, custom: null },
+    { metric_type: 'temperature', default: { warning_level: 80, critical_level: 90 }, custom: { warning_level: 0, critical_level: 0, off: true } },
   ])
+  assert.deepEqual(thresholdReferences(r, 'temperature', pct), [], 'switched off: no line at 0')
   assert.deepEqual(thresholdReferences(r, 'cpu', pct), [
     { value: 60, label: 'uyarı %60', tone: 'warning' },
     { value: 90, label: 'kritik %90', tone: 'critical' },

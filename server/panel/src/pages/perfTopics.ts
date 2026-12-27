@@ -221,11 +221,13 @@ export interface RuleLine {
   // Konuya özel değerler (mount, disk, sensör) sayıyla: "+1 diske özel". Ayrıntısı Alert kurallarındadır.
   extra: string
   on: boolean
+  // Etkin değil çünkü bir kapsamda kapatıldı (hiç tanımlanmamış değil).
+  switchedOff: boolean
   // accent: etkin eşik; info/warning/critical: durum kuralının seviyesi.
   tone: 'accent' | 'info' | 'warning' | 'critical'
 }
 
-// Kural listesinin satırı: etkin kurallar sütunlu satır olur, tanımlı olmayanlar yalnızca adıyla alttaki özete girer.
+// Kural listesinin satırı: etkin kurallar sütunlu satır olur, kapalı ve tanımlı olmayanlar yalnızca adıyla alttaki özete girer.
 // `from`, devralınan değerin kaynağıdır (bilinmiyorsa yalnızca "Devralındı").
 export function ruleLine(row: RuleRowView, from?: string): RuleLine {
   const subjects = row.subjects?.items.length ?? 0
@@ -236,6 +238,7 @@ export function ruleLine(row: RuleRowView, from?: string): RuleLine {
     source: row.source === 'own' ? 'Bu sunucu' : row.source === 'inherited' ? (from ? `Devralındı · ${from}` : 'Devralındı') : '',
     extra: subjects > 0 ? `+${subjects} ${row.subjects!.label.replace(':', '').toLocaleLowerCase('tr')}` : '',
     on: row.on,
+    switchedOff: !row.on && row.source !== 'none',
     tone: row.kind === 'durum' && row.on ? (row.pills[0]?.tone as RuleLine['tone']) : 'accent',
   }
 }

@@ -4975,7 +4975,7 @@ button.mobile-row-link {
 .rule-rows-head,
 .rule-row {
   display: grid;
-  /* İşlem sütunu sabit genişliktedir: satırdaki düğme sayısı değişince diğer sütunlar kaymasın (Geri al · Düzenle · Devral). */
+  /* İşlem sütunu sabit genişliktedir: satırdaki düğme sayısı değişince diğer sütunlar kaymasın (Düzenle · Kapat · Devral). */
   grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.7fr) minmax(0, 0.9fr) minmax(0, 1fr) 224px;
   gap: 12px;
   padding: 10px 18px;
@@ -5160,6 +5160,28 @@ button.mobile-row-link {
   }
 
   .rule-name {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Telefonda kaynak ve düğmeler ayrı satırlardadır: yan yana üç düğme kaynağın üstüne biniyordu. */
+@media (max-width: 640px) {
+  .rule-source,
+  .rule-actions {
+    grid-column: 1 / -1;
+  }
+
+  .rule-source:empty,
+  .rule-actions:empty {
+    display: none;
+  }
+
+  .rule-src {
+    white-space: normal;
+  }
+
+  /* Seviye alanlarıyla süre alanı yan yana sığmaz. */
+  .rule-row:has(.rule-level-input):has(.rule-duration input) :is(.rule-value, .rule-duration) {
     grid-column: 1 / -1;
   }
 }

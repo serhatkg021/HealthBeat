@@ -24,6 +24,26 @@ test('a custom value overrides the inherited one; a metric with neither raises n
   assert.equal(by.docker_restart.source, 'none')
 })
 
+test('a switched-off threshold is listed as "Kapalı" with its source, not as 0 / 0', () => {
+  const off = { ...L(0, 0), off: true }
+  const rows = effectiveRules({
+    thresholds: [
+      { metric_type: 'cpu', default: L(80, 95), custom: off },
+      { metric_type: 'ram', default: off, custom: null },
+    ],
+    mount_thresholds: [],
+    container_thresholds: [],
+    subject_thresholds: [],
+  })
+  assert.deepEqual(
+    rows.slice(0, 2).map((r) => [r.value, r.source]),
+    [
+      ['Kapalı', 'custom'],
+      ['Kapalı', 'inherited'],
+    ],
+  )
+})
+
 test('mount and container thresholds follow the metric rows, sorted and marked as custom', () => {
   const rows = effectiveRules({
     thresholds: [],

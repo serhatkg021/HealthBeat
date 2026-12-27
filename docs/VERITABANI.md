@@ -14,7 +14,8 @@ uygulanarak** üretilmiştir; şema değişince tablo ayrıntılarını yeniden 
   değişir), `host_status` (anlık durum, her raporda güncellenen küçük satır) ve `host_inventory` (yavaş değişen envanter,
   yalnızca içerik değişince yazılır). Panelde görünen ad `hosts.title`'dır; makinenin kendi hostname'i envanterdedir.
 - **Eşik mirası.** Bir sunucu için geçerli eşik: sunucunun kendi eşiği → organizasyonun varsayılanı → üst şirketlerin
-  varsayılanı (en yakın olan) → genel varsayılan. Hiçbiri yoksa o metrik alert üretmez. Eşiği olmayan durum alert'lerinin
+  varsayılanı (en yakın olan) → genel varsayılan. Hiçbiri yoksa o metrik alert üretmez.
+  Bir organizasyon ya da sunucu eşiği kendi kapsamında kapatabilir (`is_off`, `000011`). Eşiği olmayan durum alert'lerinin
   seviyesi ve süresi (`status_alert_rules`, `000007`) aynı zincirle çözülür; hiç satır yoksa kural kapalıdır.
 - **Protokol 4 verisi** (`000007`): zaman serisi metrik satırının JSONB sütunlarında (`system_json`, `disk_io_json`,
   `net_io_json`), geçmişi tutulmayan anlık durumlar `host_status.system_state`'te, systemd servisleri `host_services`'te.
@@ -414,6 +415,8 @@ seçilebilir.
 Varsayılan eşikler: genel (`organization_id` NULL) ya da bir organizasyonun (alt dallara miras kalır). Çözümleme: sunucu özel → organizasyon → üst şirketler (en yakın) → genel.
 `duration_seconds` (`000007`): eşik bu kadar saniye kesintisiz aşılırsa alert açılır; NULL = hemen (yalnızca protokol 4
 türlerinde verilir: `disk_latency`, `temperature`, `service_restart`, `time_offset`).
+`is_off` (`000011`): eşik bu kapsamda kapalıdır, üst kapsamdan devralınmaz ve alert üretmez; seviyeler 0 yazılır. Genel
+satırda kullanılmaz (server reddeder).
 
 | Sütun | Tip | Boş olabilir | Varsayılan |
 | --- | --- | --- | --- |
@@ -425,10 +428,12 @@ türlerinde verilir: `disk_latency`, `temperature`, `service_restart`, `time_off
 | `created_at` | timestamptz | hayır | `now()` |
 | `updated_at` | timestamptz | hayır | `now()` |
 | `duration_seconds` | integer | evet |  |
+| `is_off` | boolean | hayır | `false` |
 
 - **CHECK** `threshold_defaults_duration_seconds_check`: ((duration_seconds > 0))
 - **CHECK** `threshold_defaults_levels_chk`: ((warning_level <= critical_level))
 - **CHECK** `threshold_defaults_metric_type_check`: ((metric_type = ANY (ARRAY['cpu'::text, 'ram'::text, 'disk'::text, 'docker_restart'::text, 'disk_latency'::text, 'temperature'::text, 'service_restart'::text, 'time_offset'::text])))
+- **CHECK** `threshold_defaults_off_chk`: (((NOT is_off) OR (duration_seconds IS NULL)))
 - **FK** (organization_id) REFERENCES organizations(id) ON DELETE CASCADE
 - **PK** (id)
 - **UNIQUE** `threshold_defaults_scope_metric_key`: NULLS NOT DISTINCT (organization_id, metric_type)
@@ -437,7 +442,7 @@ türlerinde verilir: `disk_latency`, `temperature`, `service_restart`, `time_off
 
 Bir sunucunun kendi eşikleri; `subject` doluysa mount (`disk`), container (`docker_restart`), fiziksel disk
 (`disk_latency`), sensör (`temperature`) ya da servis (`service_restart`) başına. `duration_seconds` için bkz.
-`threshold_defaults`.
+`threshold_defaults`. `is_off` (`000011`) yalnızca `subject` boşken verilir.
 
 | Sütun | Tip | Boş olabilir | Varsayılan |
 | --- | --- | --- | --- |
@@ -450,10 +455,12 @@ Bir sunucunun kendi eşikleri; `subject` doluysa mount (`disk`), container (`doc
 | `created_at` | timestamptz | hayır | `now()` |
 | `updated_at` | timestamptz | hayır | `now()` |
 | `duration_seconds` | integer | evet |  |
+| `is_off` | boolean | hayır | `false` |
 
 - **CHECK** `host_custom_thresholds_duration_seconds_check`: ((duration_seconds > 0))
 - **CHECK** `host_custom_thresholds_levels_chk`: ((warning_level <= critical_level))
 - **CHECK** `host_custom_thresholds_metric_type_check`: ((metric_type = ANY (ARRAY['cpu'::text, 'ram'::text, 'disk'::text, 'docker_restart'::text, 'disk_latency'::text, 'temperature'::text, 'service_restart'::text, 'time_offset'::text])))
+- **CHECK** `host_custom_thresholds_off_chk`: (((NOT is_off) OR ((duration_seconds IS NULL) AND (subject IS NULL))))
 - **CHECK** `host_custom_thresholds_subject_chk`: (((subject IS NULL) OR (metric_type = ANY (ARRAY['disk'::text, 'docker_restart'::text, 'disk_latency'::text, 'temperature'::text, 'service_restart'::text]))))
 - **FK** (host_id) REFERENCES hosts(id) ON DELETE CASCADE
 - **PK** (id)

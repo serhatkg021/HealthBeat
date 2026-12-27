@@ -25,6 +25,9 @@ test('a sensor uses its own threshold, then the server threshold; none means neu
   assert.deepEqual(temperatureLevels(res, 'nvme'), L(60, 70))
   assert.deepEqual(temperatureLevels(res, 'cpu'), L(80, 90))
   assert.equal(temperatureLevels(null, 'cpu'), null)
+  const off: HostThresholdsResponse = { ...res, thresholds: [{ metric_type: 'temperature', default: L(80, 90), custom: { ...L(0, 0), off: true } }] }
+  assert.equal(temperatureLevels(off, 'cpu'), null)
+  assert.deepEqual(temperatureLevels(off, 'nvme'), L(60, 70))
   assert.equal(temperatureTone({ celsius: 65 }, L(60, 70)), 'warning')
   assert.equal(temperatureTone({ celsius: 70 }, L(60, 70)), 'critical')
   assert.equal(temperatureTone({ celsius: 50 }, L(60, 70)), 'good')

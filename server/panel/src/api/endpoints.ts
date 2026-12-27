@@ -52,6 +52,7 @@ import type {
   Role,
   ThresholdOverrides,
   ThresholdConfig,
+  ThresholdOff,
   User,
 } from '../types/api'
 
@@ -286,15 +287,19 @@ export const systemApi = {
     }),
 }
 
-export interface CreateThresholdInput {
+export type CreateThresholdInput = {
   // Verilmezse global varsayılan (yalnızca super_admin).
   organization_id?: string
   metric_type: MetricType
-  warning_level: number
-  critical_level: number
-  // Yalnızca protokol 4 türlerinde; verilmezse hemen.
-  duration_seconds?: number
-}
+} & (
+  | {
+      warning_level: number
+      critical_level: number
+      // Yalnızca protokol 4 türlerinde; verilmezse ya da null ise hemen.
+      duration_seconds?: number | null
+    }
+  | ThresholdOff
+)
 
 // duration_seconds: verilmezse değişmez, null süreyi kaldırır (hemen).
 export interface ThresholdPatch {
@@ -306,7 +311,7 @@ export interface ThresholdPatch {
 export const thresholdsApi = {
   list: () => apiRequest<ThresholdConfig[]>('/api/v1/thresholds'),
   create: (input: CreateThresholdInput) => apiRequest<ThresholdConfig>('/api/v1/thresholds', { method: 'POST', body: input }),
-  update: (id: string, patch: ThresholdPatch) => apiRequest<ThresholdConfig>(`/api/v1/thresholds/${id}`, { method: 'PUT', body: patch }),
+  update: (id: string, patch: ThresholdPatch | ThresholdOff) => apiRequest<ThresholdConfig>(`/api/v1/thresholds/${id}`, { method: 'PUT', body: patch }),
   remove: (id: string) => apiRequest<void>(`/api/v1/thresholds/${id}`, { method: 'DELETE' }),
 }
 

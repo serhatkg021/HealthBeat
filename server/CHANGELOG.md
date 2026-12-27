@@ -18,6 +18,11 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - API yanıtlarında `X-Content-Type-Options` ve `Strict-Transport-Security` başlıkları.
 - `SECURITY.md` (açık bildirme) ve `docs/DEPLOYMENT.md`'de kapasite ve disk tablosu.
 - Panel: performans grafiklerinde "Son 30 gün" aralığı.
+- Eşikler organizasyonda ve sunucuda kapatılabiliyor: üst kapsamda tanımlı bir eşik o kapsamda alert üretmez, açık alert'i
+  sonraki raporda çözülür. Mount, container, disk, sensör ve servise özel eşikler çalışmaya devam eder. API: eşik uçları
+  `{"off": true}` alıyor. Panel: Alert kurallarında eşik ve durum kuralı satırlarına "Kapat" düğmesi eklendi; "Devral" geri
+  döndürür. Migration `000011` (eklemeli); geri dönüş `000011_threshold_off.down.sql` ya da yedekle: `.down.sql`
+  kapatılmış eşikleri siler, o kapsamlar yeniden devralır.
 
 ### Değişti
 - `docker-compose.yml`: server ve panel container'ları ek Linux yetkileri olmadan çalışır, server'ın dosya sistemi salt
@@ -58,6 +63,8 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 - Panel: uzun aralıkta (7 gün ve üstü) performans grafikleri tarayıcıyı kilitlemiyor. `GET /hosts/:id/metrics` isteğe
   bağlı `points` alıyor: aralık zaman dilimlerine bölünüyor, her dilimin en düşük ve en yüksek değeri dönüyor.
 - Panel: grafik aralığı hızlı değiştirilince geç gelen eski yanıt yeni aralığın verisini ezmiyor.
+- Panel: üst kapsamda kapatılmış bir durum kuralı "tanımlı değil" yerine "Kapalı" ve kaynağıyla gösteriliyor.
+- Panel: Alert kurallarında telefon genişliğinde düğmeler ve süre alanı yanlarındaki yazıların üstüne binmiyor.
 
 ### İç değişiklikler (davranış değişmedi)
 - Hesap başına giriş sınırı testi yavaş makinelerde düşmüyor.

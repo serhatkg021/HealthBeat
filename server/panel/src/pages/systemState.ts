@@ -2,6 +2,7 @@
 // geçmişi tutulmaz; Envanter'de, Performans'ta ve Genel'in kartlarında son bildirilen hâl gösterilir. React yok: Node'un
 // çalıştırıcısıyla birim test edilir.
 import type { Capacity, HostThresholdsResponse, RAIDArray, Temperature, ThresholdLevels, TimeSync } from '../types/api.ts'
+import { effectiveLevels } from './usage.ts'
 
 export type Tone = 'good' | 'warning' | 'critical' | 'neutral'
 
@@ -9,8 +10,7 @@ export type Tone = 'good' | 'warning' | 'critical' | 'neutral'
 export function temperatureLevels(res: HostThresholdsResponse | null | undefined, sensor: string): ThresholdLevels | null {
   const own = res?.subject_thresholds?.find((t) => t.metric_type === 'temperature' && t.subject === sensor)
   if (own) return own.custom
-  const v = res?.thresholds.find((t) => t.metric_type === 'temperature')
-  return v?.custom ?? v?.default ?? null
+  return effectiveLevels(res?.thresholds, 'temperature')
 }
 
 // Rengi alert eşiği belirler (alert'le tutarlı); eşik yoksa nötr. Donanım sınırı yalnızca bilgi olarak yazılır.

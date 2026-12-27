@@ -1,6 +1,7 @@
 // Grafiklerdeki eşik çizgileri (uyarı ve kritik): sunucunun eşik yanıtından değerler ve hangisinin ölçeğe sığdığı. React
 // yok; Node'un çalıştırıcısıyla birim test edilir.
 import type { HostThresholdsResponse, MetricType } from '../types/api.ts'
+import { effectiveLevels } from '../pages/usage.ts'
 
 export interface ChartReference {
   value: number
@@ -8,12 +9,11 @@ export interface ChartReference {
   tone: 'warning' | 'critical'
 }
 
-// Bir türün sunucuda geçerli seviyeleri (kendi değeri devralınanı ezer) çizgi olarak; tanımlı değilse çizgi yok.
+// Bir türün sunucuda geçerli seviyeleri (kendi değeri devralınanı ezer) çizgi olarak; tanımlı değilse ya da kapalıysa çizgi yok.
 // Konuya (mount, disk, sensör) özel değerler burada yoktur: o grafiklerde her konu ayrı bir çizgi olduğundan tek çizgi
 // hepsini temsil etmez.
 export function thresholdReferences(res: HostThresholdsResponse | null | undefined, metric: MetricType, format: (v: number) => string): ChartReference[] {
-  const view = res?.thresholds.find((t) => t.metric_type === metric)
-  const levels = view?.custom ?? view?.default
+  const levels = effectiveLevels(res?.thresholds, metric)
   if (!levels) return []
   return [
     { value: levels.warning_level, label: `uyarı ${format(levels.warning_level)}`, tone: 'warning' },

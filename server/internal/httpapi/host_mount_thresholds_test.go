@@ -62,7 +62,7 @@ func TestPerMountDiskThresholdsEndToEndOverTheAPI(t *testing.T) {
 			"/storage": map[string]any{"warning_level": 90, "critical_level": 95},
 		},
 	}, nil)
-	if got := a.mountThresholds(root, c.ID); len(got) != 2 || got["/"] != (thresholdLevels{70, 90}) || got["/storage"] != (thresholdLevels{90, 95}) {
+	if got := a.mountThresholds(root, c.ID); len(got) != 2 || got["/"] != (thresholdLevels{Warning: 70, Critical: 90}) || got["/storage"] != (thresholdLevels{Warning: 90, Critical: 95}) {
 		t.Fatalf("mount thresholds = %v", got)
 	}
 	// Bunlar, varsayılanda kalan host geneli disk eşiğinden ayrıdır.
@@ -81,7 +81,7 @@ func TestPerMountDiskThresholdsEndToEndOverTheAPI(t *testing.T) {
 
 	// null yalnızca o mount'u kaldırır; diğeri kendi değerini korur.
 	a.expect(200, "PUT", path, root, map[string]any{"thresholds": map[string]any{}, "mount_thresholds": map[string]any{"/storage": nil}}, nil)
-	if got := a.mountThresholds(root, c.ID); len(got) != 1 || got["/"] != (thresholdLevels{70, 90}) {
+	if got := a.mountThresholds(root, c.ID); len(got) != 1 || got["/"] != (thresholdLevels{Warning: 70, Critical: 90}) {
 		t.Fatalf("after removing /storage: %v", got)
 	}
 	a.pushDisks(c, map[string]float64{"/": 75, "/storage": 96, "/data": 80})
@@ -167,7 +167,7 @@ func TestMountThresholdPermissionsAndCreation(t *testing.T) {
 	a.expect(200, "PUT", p(mine), adminTok, body, nil)
 	a.expect(403, "PUT", p(theirs), adminTok, body, nil)
 	a.expect(403, "PUT", p(mine), opTok, body, nil)
-	if got := a.mountThresholds(opTok, mine.ID); got["/"] != (thresholdLevels{10, 20}) {
+	if got := a.mountThresholds(opTok, mine.ID); got["/"] != (thresholdLevels{Warning: 10, Critical: 20}) {
 		t.Fatalf("an operator must be able to read their host's mount thresholds: %v", got)
 	}
 	if got := a.mountThresholds(root, theirs.ID); len(got) != 0 {
@@ -186,7 +186,7 @@ func TestMountThresholdPermissionsAndCreation(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("create with mount thresholds: %d", code)
 	}
-	if got := a.mountThresholds(root, c.ID); len(got) != 1 || got["/storage"] != (thresholdLevels{90, 95}) {
+	if got := a.mountThresholds(root, c.ID); len(got) != 1 || got["/storage"] != (thresholdLevels{Warning: 90, Critical: 95}) {
 		t.Fatalf("stored = %v, want only /storage (null entries are ignored)", got)
 	}
 	var before int

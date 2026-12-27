@@ -7,6 +7,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { UsageBar } from '../components/UsageBar'
 import { formatMB } from './docker'
 import type { RuleLine } from './perfTopics'
+import { isSwitchedOff } from './usage'
 import { capacityRows, raidState, temperatureLevels, temperatureTone } from './systemState'
 import { formatBitRate, formatCelsius, formatCount, formatPct } from './units'
 
@@ -54,7 +55,7 @@ export function SensorsTable({ state, thresholds }: { state: SystemState; thresh
                 {hw || '—'}
               </td>
               <td className="tnum muted" data-label="Alert eşiği">
-                {levels ? `${levels.warning_level} / ${levels.critical_level} °C` : 'tanımlı değil'}
+                {levels ? `${levels.warning_level} / ${levels.critical_level} °C` : isSwitchedOff(thresholds?.thresholds, 'temperature') ? 'kapalı' : 'tanımlı değil'}
               </td>
             </tr>
           )
@@ -186,12 +187,13 @@ export function InterfacesTable({ latest, selected }: { latest: MetricPoint | nu
   )
 }
 
-// Konunun alert kuralları: etkin kurallar sütunlu satırlarda (ad · değer · süre · kaynak), tanımlı olmayanlar altta tek
-// satırda; sağ üstte Alert kurallarında o konuyu açan bağlantı.
+// Konunun alert kuralları: etkin kurallar sütunlu satırlarda (ad · değer · süre · kaynak), kapalı ve tanımlı olmayanlar
+// altta birer satırda; sağ üstte Alert kurallarında o konuyu açan bağlantı.
 // embedded: bir kartın içinde (Envanter), kendi kutusu olmadan üst çizgiyle ayrılır.
 export function RuleList({ lines, to, canEdit, embedded = false }: { lines: RuleLine[]; to: string; canEdit: boolean; embedded?: boolean }) {
   const on = lines.filter((l) => l.on)
-  const off = lines.filter((l) => !l.on)
+  const switchedOff = lines.filter((l) => !l.on && l.switchedOff)
+  const off = lines.filter((l) => !l.on && !l.switchedOff)
   return (
     <div className={embedded ? 'perf-rules embedded' : 'perf-rules'}>
       <div className="perf-rules-head">
@@ -212,7 +214,8 @@ export function RuleList({ lines, to, canEdit, embedded = false }: { lines: Rule
           <span className="perf-rule-source muted">{l.source}</span>
         </div>
       ))}
-      {on.length === 0 && off.length === 0 && <div className="perf-rule-off">Bu konuda etkin alert kuralı yok.</div>}
+      {lines.length === 0 && <div className="perf-rule-off">Bu konuda etkin alert kuralı yok.</div>}
+      {switchedOff.length > 0 && <div className="perf-rule-off">Kapalı: {switchedOff.map((l) => l.name).join(' · ')}</div>}
       {off.length > 0 && <div className="perf-rule-off">Tanımlı değil: {off.map((l) => l.name).join(' · ')}</div>}
     </div>
   )

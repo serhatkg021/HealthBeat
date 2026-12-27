@@ -193,7 +193,8 @@ export function RuleSaveBar({
   )
 }
 
-// Eşik ve durum satırlarının düğmeleri: Geri al · Düzenle · Devral ya da Özelleştir. "Geri al" satır değiştiyse ya da
+// Eşik ve durum satırlarının düğmeleri: Geri al · Düzenle · Kapat · Devral ya da Özelleştir. "Kapat" (`onSwitchOff`
+// verilirse) kuralı bu kapsamda kapatır; değer düzenlenirken gizlenir. "Geri al" satır değiştiyse ya da
 // düzenleme alanı açıksa görünür: değişikliği kaydedilmiş hâline döndürür ve alanı kapatır (değişiklik yoksa yalnızca
 // kapatır). Sistem kapsamında devralınacak bir şey olmadığından düğmeler "Tanımla" ve "Kaldır" adını alır.
 export function RuleButtons({
@@ -206,6 +207,7 @@ export function RuleButtons({
   onEdit,
   onInherit,
   onCustomize,
+  onSwitchOff,
 }: {
   own: boolean
   editing: boolean
@@ -216,6 +218,7 @@ export function RuleButtons({
   onEdit: () => void
   onInherit: () => void
   onCustomize: () => void
+  onSwitchOff?: () => void
 }) {
   return (
     <span className="row row-tight rule-buttons">
@@ -227,6 +230,11 @@ export function RuleButtons({
       {own && !editing && (
         <button type="button" className="btn btn-sm" disabled={disabled} onClick={onEdit}>
           Düzenle
+        </button>
+      )}
+      {onSwitchOff && !editing && (
+        <button type="button" className="btn btn-sm" disabled={disabled} onClick={onSwitchOff}>
+          Kapat
         </button>
       )}
       {own ? (

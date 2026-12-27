@@ -465,6 +465,8 @@ export interface ThresholdConfig {
   critical_level: number
   // Eşik kesintisiz bu kadar saniye aşılınca alert açılır; yoksa hemen (yalnızca protokol 4 türlerinde).
   duration_seconds?: number
+  // Eşik bu kapsamda kapatıldı (bkz. ThresholdLevels.off).
+  off?: boolean
   created_at: string
   updated_at: string
 }
@@ -473,6 +475,13 @@ export interface ThresholdLevels {
   warning_level: number
   critical_level: number
   duration_seconds?: number
+  // Kapsamda kapatıldı: üst kapsamda tanımlı olsa da alert üretilmez; seviyeler 0'dır ve kullanılmaz.
+  off?: boolean
+}
+
+// Eşiği bir kapsamda kapatan istek gövdesi.
+export interface ThresholdOff {
+  off: true
 }
 
 // Bir sunucu için bir metriğin eşik durumu: varsayılan olarak ne aldığı ve kendi özel değerleri
@@ -519,8 +528,8 @@ export interface ContainerThreshold {
   custom: ThresholdLevels
 }
 
-// null = varsayılanı kullan; bir çift = özel değerler; dışarıda bırakılan bir metriğe dokunulmaz.
-export type ThresholdOverrides = Partial<Record<MetricType, ThresholdLevels | null>>
+// null = varsayılanı kullan; bir çift = özel değerler; off = bu sunucuda kapalı; dışarıda bırakılan bir metriğe dokunulmaz.
+export type ThresholdOverrides = Partial<Record<MetricType, ThresholdLevels | ThresholdOff | null>>
 
 export type AlertLevel = 'info' | 'warning' | 'critical'
 export type AlertStatus = 'open' | 'acknowledged' | 'resolved'

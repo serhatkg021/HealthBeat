@@ -115,7 +115,9 @@ const LEVEL_PILL: Record<Exclude<StatusRuleLevel, 'off'>, Pill> = {
   critical: { text: 'Kritik', tone: 'critical' },
 }
 
-const OFF: Pill = { text: 'tanımlı değil', tone: 'off' }
+const UNDEFINED: Pill = { text: 'tanımlı değil', tone: 'off' }
+// Bir kapsamda kapatılmış kural; kaynağı kapatan kapsamı gösterir.
+const OFF: Pill = { text: 'Kapalı', tone: 'off' }
 
 // "80" -> "%80", "30" -> "30 ms"; ondalık virgülle.
 function levelText(metric: MetricType, value: string | number): string {
@@ -166,25 +168,29 @@ function thresholdRow(metric: MetricType, state: HostRuleState): RuleRowView {
   const draft = state.thresholds[metric]
   const base = { key: `threshold:${metric}`, label: info.label, hint: info.hint ?? '', kind: 'eşik' as const }
   let row: RuleRowView
-  if (draft.mode === 'custom') {
+  const d = state.defaults[metric]
+  if (draft.mode === 'off' || (draft.mode === 'default' && d?.off)) {
+    row = { ...base, pills: [OFF], duration: null, source: draft.mode === 'off' ? 'own' : 'inherited', on: false }
+  } else if (draft.mode === 'custom') {
     const seconds = durationSeconds(draft.duration)
     row = { ...base, pills: levelPills(metric, { warning: draft.warning, critical: draft.critical }), duration: thresholdDuration(metric, seconds), source: 'own', on: true }
   } else {
-    const d = state.defaults[metric]
     row = d
       ? { ...base, pills: levelPills(metric, { warning: d.warning_level, critical: d.critical_level }), duration: thresholdDuration(metric, d.duration_seconds), source: 'inherited', on: true }
-      : { ...base, pills: [OFF], duration: null, source: 'none', on: false }
+      : { ...base, pills: [UNDEFINED], duration: null, source: 'none', on: false }
   }
   if (metric === 'disk') row.subjects = strip(metric, 'Mount’a özel:', state.mounts)
   if (metric === 'docker_restart') row.subjects = strip(metric, 'Container’a özel:', state.containers)
   if (metric === 'disk_latency' || metric === 'temperature' || metric === 'service_restart') {
     row.subjects = strip(metric, SUBJECT_LABEL[metric], state.subjects[metric])
   }
-  // Sunucu genelinde değer yokken konuya özel değerler yine alert üretir: kural yalnızca o konular için etkindir.
+  // Sunucu genelinde değer yokken ya da kapalıyken konuya özel değerler yine alert üretir: kural yalnızca o konular için
+  // etkindir. Kapalıysa bu da yazar ve kaynak kapatan kapsamdır.
   if (!row.on && row.subjects && row.subjects.items.length > 0) {
+    const only: Pill = { text: 'yalnızca konuya özel değerler', tone: 'plain' }
     row.on = true
-    row.pills = [{ text: 'yalnızca konuya özel değerler', tone: 'plain' }]
-    row.source = 'own'
+    row.pills = row.source === 'none' ? [only] : [OFF, only]
+    if (row.source === 'none') row.source = 'own'
   }
   return row
 }
@@ -203,9 +209,8 @@ function statusRow(rule: StatusRule, state: HostRuleState): RuleRowView {
   const setting: StatusRuleSetting | null | undefined = own
     ? { level: draft.level as StatusRuleLevel, duration_seconds: durationSeconds(draft.duration) }
     : state.statusDefaults[rule]
-  if (!setting || setting.level === 'off') {
-    return { ...base, pills: [own ? { text: 'Kapalı', tone: 'off' } : OFF], duration: null, source: own ? 'own' : 'none', on: false }
-  }
+  if (!setting) return { ...base, pills: [UNDEFINED], duration: null, source: 'none', on: false }
+  if (setting.level === 'off') return { ...base, pills: [OFF], duration: null, source: own ? 'own' : 'inherited', on: false }
   return { ...base, pills: [LEVEL_PILL[setting.level]], duration: statusDuration(rule, setting.duration_seconds), source: own ? 'own' : 'inherited', on: true }
 }
 
@@ -294,7 +299,7 @@ export function changedKeys(saved: HostRuleState, draft: HostRuleState): Set<str
   return out
 }
 
-// "Özelleştir": eşik devralınan değerlerden, durum kuralı devralınan seviyeden (yoksa uyarı) başlar.
+// "Özelleştir" ve kapalı bir kuralda "Düzenle": eşik devralınan değerlerden, durum kuralı devralınan seviyeden (yoksa uyarı) başlar.
 export function customizeItem(item: TopicItem, state: HostRuleState): HostRuleState {
   if (item.kind === 'threshold') return { ...state, thresholds: withMode(state.thresholds, item.metric, 'custom', state.defaults) }
   if (item.kind === 'status') {
@@ -303,6 +308,31 @@ export function customizeItem(item: TopicItem, state: HostRuleState): HostRuleSt
     return { ...state, status: { ...state.status, [item.rule]: { level, duration: durationDraft(inherited?.duration_seconds) } } }
   }
   return state
+}
+
+// "Kapat": kural bu kapsamda kapatılır; konuya özel değerlere dokunulmaz.
+export function switchOffItem(item: TopicItem, state: HostRuleState): HostRuleState {
+  if (item.kind === 'threshold') return { ...state, thresholds: withMode(state.thresholds, item.metric, 'off', state.defaults) }
+  if (item.kind === 'status') return { ...state, status: { ...state.status, [item.rule]: { ...state.status[item.rule], level: 'off' } } }
+  return state
+}
+
+// Kural bu kapsamın kendi ayarıyla kapalı mı (üstte kapatılmış olan değil).
+export function isOwnOff(item: TopicItem, state: HostRuleState): boolean {
+  if (item.kind === 'threshold') return state.thresholds[item.metric].mode === 'off'
+  return item.kind === 'status' && state.status[item.rule].level === 'off'
+}
+
+// "Kapat" yalnızca kapatılacak bir değer varken sunulur: kapsamın kendi değeri ya da üstten gelen açık bir değer.
+export function canSwitchOff(item: TopicItem, state: HostRuleState): boolean {
+  if (isOwnOff(item, state)) return false
+  if (item.kind === 'threshold') {
+    const inherited = state.defaults[item.metric]
+    return state.thresholds[item.metric].mode === 'custom' || (inherited !== undefined && !inherited.off)
+  }
+  if (item.kind !== 'status') return false
+  const inherited = state.statusDefaults[item.rule]
+  return state.status[item.rule].level !== '' || (!!inherited && inherited.level !== 'off')
 }
 
 // "Devral": bu sunucunun kendi değeri bırakılır; konuya özel değerlere dokunulmaz.
