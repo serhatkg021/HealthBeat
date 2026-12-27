@@ -15,6 +15,7 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ### İç değişiklikler (davranış değişmedi)
 - Kurulum betiği testi yavaş makinelerde kalmıyor (agent'a ilk rapor için daha uzun süre tanınıyor).
+- Kurulum betiği testi dolu porttan ve sabit bekleme süresinden etkilenmiyor; test server'ı açılamazsa nedenini yazıyor.
 
 ## [1.1.1] - 2026-11-29
 

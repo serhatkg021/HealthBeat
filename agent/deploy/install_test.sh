@@ -16,6 +16,23 @@ pass() { PASSES=$((PASSES + 1)); }
 fail() { FAILS=$((FAILS + 1)); echo "FAIL: $*"; }
 check() { local desc="$1"; shift; if "$@" >/dev/null 2>&1; then pass; else fail "$desc"; fi; }
 mode_of() { stat -c '%a' "$1"; }
+# free_port: şu anda açılabilen bir port yazar. Giden bağlantıların yerel portlarıyla çakışmamak için geçici port
+# aralığının (32768+) altından seçilir.
+free_port() {
+  python3 - <<'PY'
+import random, socket
+for port in random.sample(range(20000, 32768), 200):
+    with socket.socket() as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+    print(port)
+    break
+else:
+    raise SystemExit("no free port found")
+PY
+}
 
 echo "building the agent..."
 ( cd .. && go build -o "$WORK/healthbeat-agent" ./cmd/agent ) || { echo "cannot build the agent"; exit 2; }
@@ -115,7 +132,7 @@ run_install --mode push --server-url https://b.example.com --host-id "$UUID" --f
 [[ $RC -eq 0 ]] && grep -q b.example.com "$ROOT/etc/healthbeat/agent.json" && ls "$ROOT"/etc/healthbeat/agent.json.bak.* >/dev/null 2>&1 && pass || fail "--force should replace the config and keep a backup: $OUT"
 
 # ------------------------------------------------------------------ pull: üretilen sertifika + GERÇEK agent TLS üzerinden
-PORT=$((20000 + RANDOM % 20000))
+PORT="$(free_port)" || exit 2
 new_root
 HEALTHBEAT_PULL_SECRET="$SECRET" run_install --mode pull --listen "127.0.0.1:$PORT" --allowed-ips 127.0.0.1,::1,10.0.0.0/8
 [[ $RC -eq 0 ]] && pass || fail "pull install failed: $OUT"
@@ -171,9 +188,8 @@ openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /
 openssl x509 -req -in "$WORK/srv.csr" -CA "$WORK/ca.crt" -CAkey "$WORK/ca.key" -CAcreateserial -days 1 -out "$WORK/srv.crt" \
   -extfile <(printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n') 2>/dev/null
 
-CAPORT=$((20000 + RANDOM % 20000))
 cat >"$WORK/tls_server.py" <<PY
-import http.server, ssl, sys
+import http.server, os, ssl
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -181,12 +197,22 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(204); self.end_headers()
     def log_message(self, *a): pass
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain("$WORK/srv.crt", "$WORK/srv.key")
-srv = http.server.HTTPServer(("127.0.0.1", $CAPORT), H); srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+srv = http.server.HTTPServer(("127.0.0.1", 0), H); srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+with open("$WORK/tls_server.port.tmp", "w") as f: f.write(str(srv.server_address[1]))
+os.rename("$WORK/tls_server.port.tmp", "$WORK/tls_server.port")
 srv.serve_forever()
 PY
-python3 "$WORK/tls_server.py" >/dev/null 2>&1 &
-TLSSRV=$!
-for _ in $(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/$CAPORT) 2>/dev/null && break; sleep 0.1; done
+# start_tls_server: test server'ını başlatır; TLSSRV'yi ve işletim sisteminin verdiği portla CAPORT'u ayarlar.
+# Server açılamazsa sonraki hatalar agent'ın hatası gibi görüneceği için test burada durur.
+start_tls_server() {
+  rm -f "$WORK/tls_server.port"
+  python3 "$WORK/tls_server.py" >"$WORK/tls_server.log" 2>&1 &
+  TLSSRV=$!
+  for _ in $(seq 1 100); do [[ -s "$WORK/tls_server.port" ]] && break; kill -0 "$TLSSRV" 2>/dev/null || break; sleep 0.1; done
+  [[ -s "$WORK/tls_server.port" ]] || { echo "the TLS test server did not start: $(tail -3 "$WORK/tls_server.log")"; exit 2; }
+  CAPORT="$(cat "$WORK/tls_server.port")"
+}
+start_tls_server
 
 run_install --mode push --server-url "https://127.0.0.1:$CAPORT" --host-id "$UUID" --interval 1 --ca-cert "$WORK/ca.crt"
 [[ $RC -eq 0 ]] && pass || fail "--ca-cert install failed: $OUT"
@@ -195,18 +221,33 @@ python3 -c "import json;c=json.load(open('$CACONF'));assert c['ca_cert_file']=='
 grep -q '^  "insecure_skip_verify": false,$' "$CACONF" && pass || fail "ca_cert_file and insecure_skip_verify share a line: $(cat "$CACONF")"
 cmp -s "$WORK/ca.crt" "$ROOT/etc/healthbeat/ca.pem" && [[ "$(mode_of "$ROOT/etc/healthbeat/ca.pem")" == 644 ]] && pass || fail "CA certificate not installed as-is (mode $(mode_of "$ROOT/etc/healthbeat/ca.pem" 2>/dev/null))"
 
-# Kurucunun yapılandırdığı gerçek agent, CA imzalı server'a doğrulama AÇIKKEN push eder. Süre, agent'ın ilk raporda
-# yavaş kaynakları bekleyebildiği 3 sn'den belirgin biçimde uzun olmalı.
+# run_agent_until CONFIG LOG COUNT PATTERN FILE: gerçek agent'ı, FILE'da PATTERN'e uyan COUNT satır görülünce durdurur.
+# Sonucu denetlemez. En çok 20 sn bekler: agent ilk raporda yavaş kaynakları 3 sn'ye kadar bekleyebilir.
+run_agent_until() {
+  local config="$1" log="$2" count="$3" pattern="$4" file="$5" deadline=$((SECONDS + 20)) seen
+  "$BIN" -config "$config" >"$log" 2>&1 &
+  AGENT=$!
+  while [[ $SECONDS -lt $deadline ]]; do
+    seen="$(grep -c -- "$pattern" "$file" 2>/dev/null)"
+    [[ "${seen:-0}" -ge "$count" ]] && break
+    kill -0 "$AGENT" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill "$AGENT" 2>/dev/null; wait "$AGENT" 2>/dev/null
+}
+
+# Kurucunun yapılandırdığı gerçek agent, CA imzalı server'a doğrulama AÇIKKEN push eder.
 sed "s#/etc/healthbeat#$ROOT/etc/healthbeat#g" "$CACONF" >"$WORK/ca-test.json"
-rm -f "$WORK/pushes.log"; timeout 9 "$BIN" -config "$WORK/ca-test.json" >"$WORK/ca-agent.log" 2>&1
+rm -f "$WORK/pushes.log"; run_agent_until "$WORK/ca-test.json" "$WORK/ca-agent.log" 1 "Bearer $TOKEN" "$WORK/pushes.log"
 grep -q "Bearer $TOKEN" "$WORK/pushes.log" 2>/dev/null && pass || fail "the agent did not push to a server whose certificate is signed by the installed CA: $(head -3 "$WORK/ca-agent.log")"
 
 # Aynı server, ama agent'a CA verilmez: doğrulama başarısız olmalı ve hiçbir şey (token dahil) gönderilmemeli.
+# İkinci ret beklenir: agent ilk retten sonraki denemede de göndermemeli.
 python3 - <<PY
 import json
 c = json.load(open("$WORK/ca-test.json")); c.pop("ca_cert_file"); json.dump(c, open("$WORK/noca-test.json", "w"))
 PY
-rm -f "$WORK/pushes.log"; timeout 9 "$BIN" -config "$WORK/noca-test.json" >"$WORK/noca-agent.log" 2>&1
+rm -f "$WORK/pushes.log"; run_agent_until "$WORK/noca-test.json" "$WORK/noca-agent.log" 2 "push metrics:.*x509" "$WORK/noca-agent.log"
 [[ ! -s "$WORK/pushes.log" ]] && grep -qi "certificate\|x509" "$WORK/noca-agent.log" && pass || fail "without the CA the agent should refuse the server (pushes: $(cat "$WORK/pushes.log" 2>/dev/null); log: $(head -2 "$WORK/noca-agent.log"))"
 kill "$TLSSRV" 2>/dev/null
 
@@ -513,7 +554,7 @@ run_encrypt
 [[ $RC -ne 0 && "$OUT" == *"geçerli bir API token değil"* && "$OUT" == *"healthbeat-agent-setup token"* && "$(sha_of "$CONF")" == "$conf_before" ]] && pass || fail "encrypt must reject an invalid value and keep the config (rc=$RC): $OUT"
 
 # pull modu: şifrelenen secret, gerçek agent'ta aynı secret olarak çalışır
-PORT=$((20000 + RANDOM % 20000))
+PORT="$(free_port)" || exit 2
 pkg_root
 HEALTHBEAT_PULL_SECRET="$SECRET" run_configure --mode pull --listen "127.0.0.1:$PORT" --allowed-ips 127.0.0.1
 CONF="$ROOT/etc/healthbeat/agent.json"; make_plain pull_secret "$SECRET"
@@ -547,9 +588,7 @@ OUT="$(./install.sh wizard --root "$WORK/nowiz" --binary "$BIN" </dev/null 2>&1)
 
 if command -v script >/dev/null; then
   unset HEALTHBEAT_API_TOKEN HEALTHBEAT_PULL_SECRET
-  python3 "$WORK/tls_server.py" >/dev/null 2>&1 &
-  TLSSRV=$!
-  for _ in $(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/$CAPORT) 2>/dev/null && break; sleep 0.1; done
+  start_tls_server
 
   # push, sıfırdan: hatalı host id ve token yeniden sorulur; CA verilmeden sertifikaya güvenilmez, menüden CA verilir.
   new_root
