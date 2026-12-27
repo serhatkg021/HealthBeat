@@ -4,7 +4,10 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-26 — **Agent ve panel portları ayrıldı** (server, compose): dışarıya açık API portu yalnızca
+**Son güncelleme:** 2026-12-27 — **Kurulum betiği testi sağlamlaştırıldı** (agent): portlar boş olduğu denenerek
+seçiliyor, agent sabit süre yerine beklenen sonuç görülünce durduruluyor, test server'ı açılamazsa test nedenini yazıp
+duruyor. `install.sh` ve agent değişmedi.
+Önceki: 2026-12-26 — **Agent ve panel portları ayrıldı** (server, compose): dışarıya açık API portu yalnızca
 agent rotalarını sunuyor, panel container'ı server'a yayınlanmayan `8444`'ten bağlanıyor (`PANEL_HTTP_ADDR`,
 `PUBLIC_PANEL_API`). Migration yok. Geçici bir kurulumda denendi: yeni ve eski compose, ayrı alan adı, gerçek agent, paket
 yükleme ve indirme. Docker'sız kurulumda ve gerçek bir güvenlik duvarının arkasında denenmedi.
