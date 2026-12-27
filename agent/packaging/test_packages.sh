@@ -50,8 +50,14 @@ if [ "$KIND" = deb ]; then
   UNIT=/lib/systemd/system/healthbeat-agent.service
   PKGFILE1="$(ls /pkg1/*.deb)"; PKGFILE2="$(ls /pkg2/*.deb)"
 else
-  pkg_install() { dnf install -y "$@" 2>&1; }
-  pkg_downgrade() { dnf downgrade -y "$@" 2>&1; }
+  # Paketin tek bağımlılığı shadow-utils'tir. Kuruluysa depolara gerek yoktur: dnf aksi hâlde yerel dosyayı kurmadan önce
+  # bütün depo bilgisini indirir ve indirme yarıda kesilirse test düşer.
+  dnf_local() {
+    local action="$1"; shift
+    if rpm -q shadow-utils >/dev/null 2>&1; then dnf "$action" -y --disablerepo='*' "$@"; else dnf "$action" -y "$@"; fi
+  }
+  pkg_install() { dnf_local install "$@" 2>&1; }
+  pkg_downgrade() { dnf_local downgrade "$@" 2>&1; }
   pkg_remove()  { dnf remove -y healthbeat-agent 2>&1; }
   pkg_purge()   { pkg_remove; }
   pkg_verify()  { rpm -V healthbeat-agent; }
@@ -180,20 +186,46 @@ if [ "$KIND" = deb ]; then
 fi
 INNER_EOF
 
+# ensure_image IMAGE: imaj yerelde yoksa indirir; kayıt deposunun geçici hataları için en çok 3 kez dener. Başaramazsa
+# son denemenin çıktısını yazar.
+ensure_image() {
+  local image="$1" try out
+  docker image inspect "$image" >/dev/null 2>&1 && return 0
+  for try in 1 2 3; do
+    out="$(docker pull -q "$image" 2>&1)" && return 0
+    [[ $try -lt 3 ]] && sleep $((try * 5))
+  done
+  echo "$out"
+  return 1
+}
+
+# print_detail SATIR...: düşen denetimin çok satırlı ayrıntısının sonunu yazar (dnf/apt asıl hatayı en sona koyar).
+print_detail() {
+  [[ $# -gt 0 ]] || return 0
+  printf '%s\n' "$@" | grep -v '^[[:space:]]*$' | tail -6 | cut -c1-400 | sed 's/^/      /'
+}
+
 run_image() {
   local image="$1" kind=deb
   case "$image" in rockylinux*|almalinux*|amazonlinux*|centos*|fedora*) kind=rpm ;; esac
   echo "=== $image ($kind) ==="
   local out
+  if ! out="$(ensure_image "$image")"; then
+    echo "  FAIL cannot pull the image after 3 tries:"; echo "$out" | tail -8 | sed 's/^/    /'
+    echo "  0 passed, 1 failed"
+    FAILS=$((FAILS + 1)); return
+  fi
   out="$(docker run --rm -v "$WORK/pkg-$V1_VER:/pkg1:ro" -v "$WORK/pkg-$V2_VER:/pkg2:ro" -v "$ROOT/agent/deploy:/deploy:ro" \
         "$image" bash -c "$INNER" _ "$kind" "$V1_VER" "$V2_VER" 2>&1)" || true
-  local line pass=0 fail=0
+  local line pass=0 fail=0 failed="" detail=()
   while IFS= read -r line; do
     case "$line" in
-      PASS*) pass=$((pass + 1)) ;;
-      FAIL*) fail=$((fail + 1)); echo "  $line" | cut -c1-260 ;;
+      PASS*) print_detail "${detail[@]}"; detail=(); failed=""; pass=$((pass + 1)) ;;
+      FAIL*) print_detail "${detail[@]}"; detail=(); failed=1; fail=$((fail + 1)); echo "  $line" | cut -c1-260 ;;
+      *) [[ -n "$failed" ]] && detail+=("$line") ;;
     esac
   done <<<"$out"
+  print_detail "${detail[@]}"
   if [[ $pass -eq 0 && $fail -eq 0 ]]; then fail=1; echo "  no test output; container said:"; echo "$out" | tail -8 | sed 's/^/    /'; fi
   echo "  $pass passed, $fail failed"
   PASSES=$((PASSES + pass)); FAILS=$((FAILS + fail))
