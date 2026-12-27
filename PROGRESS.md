@@ -4,7 +4,10 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-27 — **Kurulum betiği testi sağlamlaştırıldı** (agent): portlar boş olduğu denenerek
+**Son güncelleme:** 2026-12-27 — **Paket testi indirme hatalarına dayanıklı** (agent): `shadow-utils` kurulu imajlarda
+`dnf` depo bilgisini indirmiyor, imaj indirme en çok üç kez deneniyor, düşen denetimin ayrıntısı da yazılıyor. Paketler
+değişmedi. Bağımlılığın depodan kurulması yalnızca Amazon Linux 2023'te sınanıyor.
+Önceki: 2026-12-27 — **Kurulum betiği testi sağlamlaştırıldı** (agent): portlar boş olduğu denenerek
 seçiliyor, agent sabit süre yerine beklenen sonuç görülünce durduruluyor, test server'ı açılamazsa test nedenini yazıp
 duruyor. `install.sh` ve agent değişmedi.
 Önceki: 2026-12-26 — **Agent ve panel portları ayrıldı** (server, compose): dışarıya açık API portu yalnızca
