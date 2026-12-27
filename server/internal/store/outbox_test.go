@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -421,5 +422,73 @@ func TestOutboxSummaryAndList(t *testing.T) {
 	}
 	if r := byID[reset]; r.AlertEvent != nil || r.AlertLevel != nil || r.AlertID != nil {
 		t.Fatalf("password reset row carries alert fields: %+v", r)
+	}
+}
+
+// Alanlara ayrılmış veri işçiye olduğu gibi ulaşır; verilmeyen satırda boştur.
+func TestOutboxPayloadReachesTheWorker(t *testing.T) {
+	_, o := newOutbox(t)
+	ctx := context.Background()
+	with := enqueue(t, o, store.OutboxMessage{Body: "g", Payload: []byte(`{"host": "web-01", "note": "<!channel> & ğ"}`)})
+	enqueue(t, o, store.OutboxMessage{Body: "g"})
+	items, err := o.Claim(ctx, allKinds, 10, time.Minute)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("claimed %d err=%v, want 2", len(items), err)
+	}
+	for _, it := range items {
+		if it.ID != with {
+			if it.Payload != nil {
+				t.Errorf("row without a payload got %s", it.Payload)
+			}
+			continue
+		}
+		var got map[string]string
+		if err := json.Unmarshal(it.Payload, &got); err != nil || got["host"] != "web-01" || got["note"] != "<!channel> & ğ" {
+			t.Errorf("payload = %s err=%v", it.Payload, err)
+		}
+	}
+}
+
+// Ortak hedeflerin satırlarını yalnızca ClaimShared alır: hedef başına en eski satır, atlanan hedefler hariç.
+func TestOutboxClaimSharedTakesTheOldestRowOfEachChannel(t *testing.T) {
+	pool, o := newOutbox(t)
+	ctx := context.Background()
+	add := func(channel string, age string) uuid.UUID {
+		id := enqueue(t, o, store.OutboxMessage{Channel: channel, Body: "g"})
+		if _, err := pool.Exec(ctx, `UPDATE notification_outbox SET created_at = now() - $2::interval WHERE id = $1`, id, age); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	newer := add("slack-a", "1 minute")
+	older := add("slack-a", "2 minutes")
+	other := add("slack-b", "1 minute")
+	held := add("slack-c", "1 minute")
+	mail := add("email", "5 minutes")
+
+	claim := func(skip ...string) map[uuid.UUID]bool {
+		t.Helper()
+		items, err := o.ClaimShared(ctx, allKinds, skip, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[uuid.UUID]bool{}
+		for _, it := range items {
+			got[it.ID] = true
+		}
+		return got
+	}
+	if got := claim("slack-c"); len(got) != 2 || !got[older] || !got[other] {
+		t.Fatalf("first claim = %v, want the oldest row of slack-a and the row of slack-b", got)
+	}
+	if got := claim(); len(got) != 2 || !got[newer] || !got[held] {
+		t.Fatalf("second claim = %v, want the newer row of slack-a and the row of slack-c", got)
+	}
+	if got := claim(); len(got) != 0 {
+		t.Fatalf("third claim = %v, want nothing (leased rows and e-mail stay)", got)
+	}
+	add("slack-a", "0 seconds")
+	if items, err := o.Claim(ctx, allKinds, 10, time.Hour); err != nil || len(items) != 1 || items[0].ID != mail {
+		t.Fatalf("Claim = %+v err=%v, want only the e-mail", items, err)
 	}
 }

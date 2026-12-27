@@ -77,12 +77,15 @@ export interface ContactInput {
   email?: string
 }
 
-// Bildirim kanallarının adları. Hangilerinin tanımlı ve açık olduğunu server söyler (GET /notification-channels/options).
-export type NotificationChannel = 'email' | 'sms' | 'slack' | 'discord' | 'telegram'
+// Bir bildirim kanalının anahtarı: kişiye giden kanalda "email" ya da "sms", panelden eklenen ortak hedefte
+// "slack-1a2b3c…" (bkz. labels.ts channelKind). Hangilerinin tanımlı ve açık olduğunu server söyler
+// (GET /notification-channels/options).
+export type NotificationChannel = string
 
 // Bir alert'in kime, hangi kanaldan ve en az hangi seviyeden gideceği. Kapsam sistem (organizasyon ve sunucu boş: bütün
 // sunucular), bir organizasyon (altındaki dal için de geçerli) ya da tek bir sunucudur; alıcı bir panel kullanıcısı ya da
-// bir kişidir (sistem kişisi ya da iletişim kişisi).
+// bir kişidir (sistem kişisi ya da iletişim kişisi). Ortak hedefe giden kuralda ikisi de yoktur: alıcı hedefin kendisidir
+// (adı recipient_name'de).
 export interface NotificationRoute {
   id: string
   organization_id?: string
@@ -830,11 +833,12 @@ export interface SMTPConfig {
 // Sistem düzeyindeki bir bildirim kanalı (GET /api/v1/notification-channels).
 export interface ChannelInfo {
   channel: NotificationChannel
+  name: string
   provider: string
   enabled: boolean
-  config: SMTPConfig
+  config: Partial<SMTPConfig> // ortak hedefte boş
   secret_set: boolean
-  // Kayıtlı şifre server'ın anahtarıyla çözülemiyor (SECRETS_ENCRYPTION_KEY değişmiş): yeniden girilene kadar kanal gönderemez.
+  // Kayıtlı şifre (ortak hedefte webhook adresi) server'ın anahtarıyla çözülemiyor (SECRETS_ENCRYPTION_KEY değişmiş): yeniden girilene kadar kanal gönderemez.
   secret_unreadable: boolean
   verified_at: string | null
   updated_at: string
@@ -846,8 +850,11 @@ export interface ChannelInfo {
 }
 
 // Kural ekranının kanal bilgisi (GET /api/v1/notification-channels/options; ayrıntısız).
+// Ortak hedefler yalnızca onlara kural yazabilene (settings.manage) gelir.
 export interface ChannelOption {
   channel: NotificationChannel
+  name: string
+  provider: string
   enabled: boolean
   ready: boolean
   personal: boolean

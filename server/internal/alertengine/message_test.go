@@ -1,6 +1,7 @@
 package alertengine
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"healthbeat-server/internal/model"
+	"healthbeat-server/internal/notify"
 )
 
 // Bildirim metni alıcıların gördüğü sözleşmedir: biçim değişirse bu test bilerek güncellenir (ve CHANGELOG'a yazılır).
@@ -146,5 +148,46 @@ func TestEveryAlertTypeHasAHeadline(t *testing.T) {
 		if alertMetricLabel(alertType) == alertType && alertType != model.MetricTypeDisk {
 			t.Errorf("%s has no label", alertType)
 		}
+	}
+}
+
+// Sohbet kanallarına giden kısa hâl: gövdeyle aynı değerler, tekrarsız.
+func TestBuildMessageCard(t *testing.T) {
+	created := time.Date(2026, 9, 26, 8, 15, 0, 0, time.UTC)
+	resolved := created.Add(5 * time.Minute)
+	value, threshold := 71.25, 85.0
+	host := uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+	mc := messageContext{OrgName: "Acme", HostTitle: "web-1", HostIP: "10.0.0.5", Hostname: "web1.acme"}
+
+	done := buildMessage(model.Alert{HostID: host, AlertType: model.MetricTypeDisk, Subject: "/data", Level: model.AlertLevelCritical,
+		Status: model.AlertStatusResolved, Value: &value, Threshold: &threshold, CreatedAt: created, ResolvedAt: &resolved},
+		mc, "https://panel.example.com", time.UTC).Card
+	want := &notify.Card{Status: "ÇÖZÜLDÜ", Title: "Acme / web-1 (10.0.0.5) · disk kullanımı normale döndü (/data)", Level: "critical", Resolved: true,
+		URL: "https://panel.example.com/hosts/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee?sekme=alertler",
+		Fields: []notify.CardField{{Label: "Mount", Value: "/data"},
+			{Label: "Değer", Value: "%71,25 (eşik: %85,00)"}, {Label: "Oluşturulma", Value: "26.09.2026 08:15:00 (UTC)"},
+			{Label: "Çözülme", Value: "26.09.2026 08:20:00 (UTC)"}, {Label: "Çözüm süresi", Value: "5 Dakika 0 Saniye"}}}
+	if !reflect.DeepEqual(done, want) {
+		t.Errorf("resolved card = %+v\nwant            %+v", done, want)
+	}
+
+	// Saat dilimi ayarlıyken e-posta dilimin adını da yazar, kart yalnızca ofsetini.
+	istanbul, err := time.LoadLocation("Europe/Istanbul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := buildMessage(model.Alert{HostID: host, AlertType: model.AlertTypeHostOffline, Level: model.AlertLevelCritical,
+		Status: model.AlertStatusResolved, CreatedAt: created, ResolvedAt: &resolved}, mc, "", istanbul)
+	if f := local.Card.Fields; f[0].Value != "26.09.2026 11:15:00 (UTC+3)" || f[1].Value != "26.09.2026 11:20:00 (UTC+3)" ||
+		!strings.Contains(local.Body, "Oluşturulma: 26.09.2026 11:15:00 (Europe/Istanbul, UTC+3)") {
+		t.Errorf("local times: card = %+v, body:\n%s", f, local.Body)
+	}
+
+	mc.HostIP, mc.Deferred = "", true
+	offline := buildMessage(model.Alert{HostID: host, AlertType: model.AlertTypeHostOffline, Level: model.AlertLevelCritical,
+		Status: model.AlertStatusOpen, CreatedAt: created}, mc, "", time.UTC).Card
+	if offline.Status != "KRİTİK" || offline.Title != "Acme / web-1 · sunucu çevrimdışı" || offline.Resolved || offline.URL != "" || len(offline.Fields) != 1 ||
+		!strings.Contains(offline.Note, "bakım") {
+		t.Errorf("offline card = %+v", offline)
 	}
 }

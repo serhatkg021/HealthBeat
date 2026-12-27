@@ -80,7 +80,7 @@ func newEnv(t *testing.T) *env {
 	st := store.NewOutbox(pool, testdb.SecretBox(t))
 	email := &fakeChannel{name: "email"}
 	return &env{t: t, pool: pool, store: st, email: email,
-		w: outbox.NewWorker(st, []string{store.OutboxKindAlert, store.OutboxKindPasswordReset}, email)}
+		w: outbox.NewWorker(st, []string{store.OutboxKindAlert, store.OutboxKindPasswordReset}, notify.Static{email})}
 }
 
 func (e *env) enqueue(m store.OutboxMessage) uuid.UUID {
@@ -344,5 +344,21 @@ func TestRejectedRecipientIsRetriedAlone(t *testing.T) {
 	}
 	if strings.Join(e.email.to, ",") != "good@x.test" {
 		t.Fatalf("sent to %v, want only good@ (once)", e.email.to)
+	}
+}
+
+// Alanlara ayrılmış veri göndericiye ulaşır; okunamayan veri bildirimi düşürmez, konu ve gövde gider.
+func TestWorkerPassesTheCardToTheChannel(t *testing.T) {
+	e := newEnv(t)
+	e.enqueue(store.OutboxMessage{Subject: "a", Body: "g", Payload: []byte(`{"title": "KRİTİK · web-01", "level": "critical", "fields": []}`)})
+	e.enqueue(store.OutboxMessage{Subject: "b", Body: "g", Payload: []byte(`["başka", "biçim"]`)})
+	e.enqueue(store.OutboxMessage{Subject: "c", Body: "g"})
+	if n := e.deliver(); n != 3 {
+		t.Fatalf("delivered %d, want 3", n)
+	}
+	for _, m := range e.email.sent {
+		if (m.Card != nil) != (m.Subject == "a") || (m.Card != nil && m.Card.Title != "KRİTİK · web-01") {
+			t.Errorf("message %q card = %+v", m.Subject, m.Card)
+		}
 	}
 }

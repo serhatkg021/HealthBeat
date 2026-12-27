@@ -26,7 +26,7 @@ uygulanarak** üretilmiştir; şema değişince tablo ayrıntılarını yeniden 
   sunucu) × alıcı × kanal × en düşük seviyedir; bir alert'in alıcıları sistem kurallarının, sunucunun organizasyon
   zincirindeki (üst şirketler dahil) ve sunucunun kendi kurallarının **toplamıdır**; varsayılan alıcı yoktur. Alıcı bir
   panel kullanıcısı ya da bir **kişidir** (`contacts`: organizasyonu boş olan sistem kişisi, dolu olan organizasyonun
-  iletişim kişisi; `000009`). Kullanıcı alıcılar gönderim anında da panelin erişim kuralıyla süzülür. Kural yalnızca
+  iletişim kişisi; `000009`); ortak hedefe (ör. Slack; `000012`) giden kuralda kişi yoktur, alıcı kanalın kendisidir. Kullanıcı alıcılar gönderim anında da panelin erişim kuralıyla süzülür. Kural yalnızca
   tanımlı bir kanala yazılabilir (yabancı anahtar); kanalı kapalı kural çalışmaz. Her alıcı ayrı ileti alır
   (`notification_outbox`'ta alıcı başına bir satır). Bkz. `docs/MIMARI.md` bölüm 8.
 - **Çalışma zamanı ayarları.** Panelden değişen işletim ayarları (`app_settings`, tek satır) veritabanındadır; varsayılanları
@@ -648,10 +648,10 @@ bitirilmiştir.
 ### `notification_routes`
 
 Bildirim kuralları: kapsam (**sistem** — organizasyon ve sunucu boş, bütün sunucular; `000009` —, organizasyon **ya da**
-sunucu) × alıcı (kullanıcı **ya da** kişi) × kanal × en düşük seviye. Bir alert'e sistem kurallarıyla sunucunun ve
+sunucu) × alıcı (kullanıcı **ya da** kişi; ortak hedefte ikisi de boş, `000012`) × kanal × en düşük seviye. Bir alert'e sistem kurallarıyla sunucunun ve
 organizasyon zincirinin bütün kuralları birlikte uygulanır. Kanal `notification_channels`'ta tanımlı olmalıdır
-(`000005`); API ayrıca açık ve kişiye giden bir kanal ister. Sistem kurallarını yalnızca `settings.manage` yazar ve alıcı
-yalnızca süper admin ya da sistem kişisi olabilir.
+(`000005`); API ayrıca açık bir kanal ister. Sistem kurallarını ve ortak hedefe giden kuralları yalnızca `settings.manage`
+yazar; sistem kuralında kişi alıcı yalnızca süper admin ya da sistem kişisi olabilir.
 
 | Sütun | Tip | Boş olabilir | Varsayılan |
 | --- | --- | --- | --- |
@@ -665,8 +665,8 @@ yalnızca süper admin ya da sistem kişisi olabilir.
 | `created_at` | timestamptz | hayır | `now()` |
 
 - **CHECK** `notification_routes_min_level_check`: ((min_level = ANY (ARRAY['info'::text, 'warning'::text, 'critical'::text])))
-- **CHECK** `notification_routes_one_recipient_chk`: (((user_id IS NOT NULL) <> (contact_id IS NOT NULL)))
 - **CHECK** `notification_routes_one_scope_chk`: (((organization_id IS NULL) OR (host_id IS NULL)))
+- **CHECK** `notification_routes_recipient_chk`: (CASE WHEN (channel = ANY (ARRAY['email'::text, 'sms'::text])) THEN ((user_id IS NOT NULL) <> (contact_id IS NOT NULL)) ELSE ((user_id IS NULL) AND (contact_id IS NULL)) END) — kişiye giden kanalda tam bir kişi, ortak hedefte hiç kişi olmaz
 - **FK** (channel) REFERENCES notification_channels(channel)
 - **FK** (contact_id) REFERENCES contacts(id) ON DELETE CASCADE
 - **FK** (host_id) REFERENCES hosts(id) ON DELETE CASCADE
@@ -746,7 +746,8 @@ transaction'da, **alıcı başına bir satır** olarak yazılır (`000005` bekle
 tek alıcı taşır); `alert_event` (açılma / seviye değişimi / çözülme) ve
 `alert_level` hangi olay için, hangi seviyede gittiğini tutar (alert başına bildirim geçmişi). Şifre sıfırlama bağlantısı yalnızca şifreli (`body_sealed`,
 `SECRETS_ENCRYPTION_KEY`, satır kimliğine bağlı) saklanır ve satır bitince silinir. Alert bildirimleri alert durdukça
-gövdesiyle saklanır (alert'in bildirim geçmişi); hesap e-postaları ve alert'i silinmiş satırlar bittikten 30 gün sonra silinir.
+gövdesiyle saklanır (alert'in bildirim geçmişi). `payload` (`000012`) iletinin alanlara ayrılmış hâlidir (başlık, seviye,
+alanlar, bağlantı) ve yalnızca ortak hedeflerin satırlarında doludur; onların `recipients`'ı hedefin adıdır. Hesap e-postaları ve alert'i silinmiş satırlar bittikten 30 gün sonra silinir.
 
 | Sütun | Tip | Boş olabilir | Varsayılan |
 | --- | --- | --- | --- |
@@ -768,6 +769,7 @@ gövdesiyle saklanır (alert'in bildirim geçmişi); hesap e-postaları ve alert
 | `sent_at` | timestamptz | evet |  |
 | `failed_at` | timestamptz | evet |  |
 | `created_at` | timestamptz | hayır | `now()` |
+| `payload` | jsonb | evet |  |
 
 - **CHECK** `notification_outbox_alert_event_check`: ((alert_event = ANY (ARRAY['opened'::text, 'level_changed'::text, 'resolved'::text])))
 - **CHECK** `notification_outbox_alert_event_chk`: (((kind = 'alert'::text) = ((alert_event IS NOT NULL) AND (alert_level IS NOT NULL)))) — alert bildiriminin olayı ve o andaki seviyesi vardır, hesap e-postalarının yoktur
@@ -827,10 +829,11 @@ açar/kapar.
 
 ### `notification_channels`
 
-Sistem düzeyindeki bildirim kanalları (`000005`): server'ın desteklediği her kanal için bir satır (şimdilik `email`,
-`provider = smtp`, başlangıçta kapalı). `config` sır olmayan ayardır (biçimini kanalın göndericisi doğrular); `secret_enc`
-şifre ya da token'dır, `SECRETS_ENCRYPTION_KEY` ile şifreli ve kanal adına bağlıdır, API'den asla okunmaz; anahtar
-değiştiği için çözülemiyorsa kanal gönderemez ve API'de `secret_unreadable` olarak görünür (şifre yeniden girilir).
+Sistem düzeyindeki bildirim kanalları (`000005`): e-posta için bir satır (`email`, `provider = smtp`, başlangıçta kapalı) ve
+panelden eklenen her ortak hedef için bir satır (`000012`; `provider = slack`, `channel = slack-<rastgele>`). `channel`
+değişmez; panelde görünen `name` değişebilir ve aynı hizmette tekildir. `config` sır olmayan ayardır (biçimini kanalın göndericisi doğrular); `secret_enc`
+şifre ya da webhook adresidir, `SECRETS_ENCRYPTION_KEY` ile şifreli ve `channel` değerine bağlıdır, API'den asla okunmaz; anahtar
+değiştiği için çözülemiyorsa kanal gönderemez ve API'de `secret_unreadable` olarak görünür (yeniden girilir).
 `verified_at` son başarılı deneme gönderimidir ve ayar ya da şifre değişince sıfırlanır. Kimin hangi seviyeden alacağı
 kanalda değil bildirim kurallarındadır (`owner_min_level` `000009` ile kalktı).
 
@@ -844,10 +847,13 @@ kanalda değil bildirim kurallarındadır (`owner_min_level` `000009` ile kalkt�
 | `verified_at` | timestamptz | evet |  |
 | `updated_at` | timestamptz | hayır | `now()` |
 | `updated_by` | uuid | evet |  |
+| `name` | text | hayır | `''::text` |
 
 - **CHECK** `notification_channels_config_object_chk`: ((jsonb_typeof(config) = 'object'::text))
+- **CHECK** `notification_channels_name_chk`: (((name = btrim(name)) AND (char_length(name) <= 80)))
 - **FK** (updated_by) REFERENCES users(id) ON DELETE SET NULL
 - **PK** (channel)
+- **UNIQUE İndeks** `notification_channels_name_uidx`: `btree (provider, lower(name)) WHERE (name <> ''::text)`
 
 ### `agent_packages`
 

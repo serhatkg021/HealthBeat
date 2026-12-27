@@ -55,3 +55,16 @@ test('nobody is notified only when no recipient and no system rule recipient rec
   assert.equal(nobodyNotified(preview({ recipients: [r] })), false)
   assert.equal(nobodyNotified(preview({ skipped: [{ ...r, reason: 'channel_off' }] })), true)
 })
+
+test('two Slack targets are one line in the system summary', () => {
+  assert.deepEqual(
+    systemCounts([
+      { channel: 'email', count: 2 },
+      { channel: 'slack-a1', count: 1 },
+      { channel: 'slack-b2', count: 1 },
+      { channel: 'slack-c3', count: 1, reason: 'channel_off' },
+      { channel: 'slack-d4', count: 1, reason: 'channel_off' },
+    ]),
+    { sent: 'E-posta: 2 · Slack: 2', skipped: ['Slack: 2 (kanal kapalı)'] },
+  )
+})

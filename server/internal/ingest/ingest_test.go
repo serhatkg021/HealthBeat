@@ -54,7 +54,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	pool := testdb.New(t)
 	e := &env{pool: pool, metrics: store.NewMetrics(pool), hosts: store.NewHosts(pool, testdb.SecretBox(t))}
-	e.engine = alertengine.New(pool, notify.New(notify.Config{}), "") // yalnızca log'a yazan posta
+	e.engine = alertengine.New(pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{})}}, "") // yalnızca log'a yazan posta
 	e.svc = ingest.New(e.metrics, e.hosts, e.engine)
 	e.org = testdb.Org(t, pool, "o")
 	e.host = testdb.PushHost(t, pool, e.org, "h", "")

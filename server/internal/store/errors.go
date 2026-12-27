@@ -39,8 +39,11 @@ var (
 	ErrStatusRuleInvalid      = reason(ErrConflict, "invalid status alert rule")
 
 	ErrRouteExists        = reason(ErrConflict, "route already exists for this recipient and channel in this scope")
-	ErrRouteTargetMissing = reason(ErrNotFound, "route organization, host, user or contact does not exist")
+	ErrRouteTargetMissing = reason(ErrNotFound, "route organization, host, user, contact or channel does not exist")
 	ErrRouteShape         = reason(ErrConflict, "route needs exactly one scope and one recipient")
+
+	ErrChannelNameTaken = reason(ErrConflict, "a channel of this provider already uses this name")
+	ErrChannelInUse     = reason(ErrConflict, "channel is still used by notification rules")
 
 	ErrContactManagerInvalid = reason(ErrConflict, "manager must be a contact of the same organization")
 	ErrContactInvalid        = reason(ErrConflict, "contact needs a phone or email and cannot manage itself")

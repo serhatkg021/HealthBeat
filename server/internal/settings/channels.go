@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -24,6 +26,17 @@ import (
 // ErrUnknownChannel, tanımlı olmayan bir kanal adı verildiğinde döner.
 var ErrUnknownChannel = errors.New("unknown notification channel")
 
+// Kanal türleri (notification_channels.provider).
+const (
+	providerSMTP  = "smtp"
+	providerSlack = "slack"
+)
+
+// sharedProviders, panelden eklenebilen ortak hedef türleridir; e-posta kurulumla gelir ve tektir.
+var sharedProviders = []string{providerSlack}
+
+const maxChannelName = 80
+
 // SMTPConfig, e-posta kanalının (provider "smtp") sır olmayan ayarıdır; şifre kanalın secret'ıdır.
 type SMTPConfig struct {
 	Host     string `json:"host"`
@@ -33,8 +46,10 @@ type SMTPConfig struct {
 }
 
 // ChannelPatch, bir kanal değişikliğidir: nil alan "dokunma" demektir. Config'te verilen anahtarlar mevcut ayarın üstüne
-// yazılır (verilmeyenler korunur). Secret "" ise şifre silinir.
+// yazılır (verilmeyenler korunur). Secret şifre ya da webhook adresidir; "" ise şifre silinir (webhook adresi silinemez).
+// Name yalnızca ortak hedeflerde değişir.
 type ChannelPatch struct {
+	Name    *string         `json:"name"`
 	Enabled *bool           `json:"enabled"`
 	Config  json.RawMessage `json:"config"`
 	Secret  *string         `json:"secret"`
@@ -102,7 +117,7 @@ func (c *Channels) OnChange(fn func(old, updated model.NotificationChannel)) {
 // Update, kanalı doğrular ve yazar. Geçersiz bir değer *FieldError döndürür ve hiçbir şey yazılmaz. Dönen değişiklik
 // listesinde şifrenin kendisi yer almaz (yalnızca ayarlı olup olmadığı).
 func (c *Channels) Update(ctx context.Context, actor *uuid.UUID, channel string, p ChannelPatch) (Changes, error) {
-	if p.Enabled == nil && p.Config == nil && p.Secret == nil {
+	if p.Name == nil && p.Enabled == nil && p.Config == nil && p.Secret == nil {
 		return nil, ErrNothingToChange
 	}
 	c.mu.Lock()
@@ -113,14 +128,26 @@ func (c *Channels) Update(ctx context.Context, actor *uuid.UUID, channel string,
 		return nil, ErrUnknownChannel
 	}
 	next := old
+	if p.Name != nil {
+		if !Shared(old) {
+			return nil, &FieldError{"name", "bu kanalın adı değiştirilemez"}
+		}
+		name, err := channelName(*p.Name)
+		if err != nil {
+			return nil, err
+		}
+		next.Name = name
+	}
 	if p.Enabled != nil {
 		next.Enabled = *p.Enabled
 	}
 	if p.Secret != nil {
-		if strings.ContainsAny(*p.Secret, "\r\n") {
-			return nil, &FieldError{"secret", "satır sonu içeremez"}
+		secret, err := normalizeSecret(old.Provider, *p.Secret)
+		if err != nil {
+			return nil, err
 		}
-		next.Secret, next.SecretSet, next.SecretUnreadable = *p.Secret, *p.Secret != "", false
+		p.Secret = &secret
+		next.Secret, next.SecretSet, next.SecretUnreadable = secret, secret != "", false
 	}
 	config, err := mergeConfig(old.Config, p.Config)
 	if err != nil {
@@ -149,7 +176,7 @@ func (c *Channels) Update(ctx context.Context, actor *uuid.UUID, channel string,
 	}
 	updated, err := c.store.Save(ctx, actor, next, p.Secret)
 	if err != nil {
-		return nil, err
+		return nil, nameTaken(err)
 	}
 	c.remember(updated)
 	for _, fn := range c.subs {
@@ -162,26 +189,129 @@ func (c *Channels) Update(ctx context.Context, actor *uuid.UUID, channel string,
 	return changes, nil
 }
 
-// Test, kanalın kayıtlı ayarıyla to adresine hemen (kuyruğa girmeden) bir deneme iletisi gönderir; kanal kapalıyken de
-// çalışır, böylece açmadan önce denenebilir. Başarılıysa kanal doğrulanmış (verified_at) sayılır. Gönderim hatası
-// olduğu gibi döner (SMTP'nin yanıtı yöneticiye sorunu söyler).
+// Create, yeni bir ortak hedef ekler (ör. provider "slack"); adı ve webhook adresi zorunludur, Enabled verilmezse açıktır.
+// Hedef hemen kullanılabilir. Geçersiz bir değer *FieldError döndürür.
+func (c *Channels) Create(ctx context.Context, actor *uuid.UUID, provider string, p ChannelPatch) (model.NotificationChannel, error) {
+	var none model.NotificationChannel
+	if !slices.Contains(sharedProviders, provider) {
+		return none, &FieldError{"provider", "bu türde hedef eklenemez"}
+	}
+	ch := model.NotificationChannel{Provider: provider, Enabled: p.Enabled == nil || *p.Enabled}
+	var name, secret string
+	if p.Name != nil {
+		name = *p.Name
+	}
+	if p.Secret != nil {
+		secret = *p.Secret
+	}
+	var err error
+	if ch.Name, err = channelName(name); err != nil {
+		return none, err
+	}
+	if secret, err = normalizeSecret(provider, secret); err != nil {
+		return none, err
+	}
+	config, err := mergeConfig(json.RawMessage(`{}`), p.Config)
+	if err != nil {
+		return none, err
+	}
+	if ch.Config, err = normalizeConfig(provider, config); err != nil {
+		return none, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	created, err := c.store.Create(ctx, actor, ch, secret)
+	if err != nil {
+		return none, nameTaken(err)
+	}
+	c.remember(created)
+	slog.InfoContext(ctx, "notification channel: added", "channel", created.Channel, "name", created.Name, "enabled", created.Enabled)
+	return created, nil
+}
+
+// Delete, bir ortak hedefi siler; kuyrukta bekleyen iletileri gönderilmeden kapanır. Kuralı olan hedef silinmez (store.ErrChannelInUse); e-posta silinemez.
+func (c *Channels) Delete(ctx context.Context, channel string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch, ok := c.Get(channel)
+	if !ok || !Shared(ch) {
+		return ErrUnknownChannel
+	}
+	if err := c.store.Delete(ctx, channel); err != nil {
+		return err
+	}
+	all := maps.Clone(*c.cur.Load())
+	delete(all, channel)
+	c.cur.Store(&all)
+	slog.InfoContext(ctx, "notification channel: deleted", "channel", channel, "name", ch.Name)
+	return nil
+}
+
+// Shared, kanalın ortak bir hedef olup olmadığıdır (kişiye giden e-posta değil).
+func Shared(ch model.NotificationChannel) bool { return slices.Contains(sharedProviders, ch.Provider) }
+
+// errChannelOff, kuyruktaki bildirim gönderilmeden kapatılan hedefin hatasıdır.
+var errChannelOff = &notify.SendError{Err: errors.New("the channel is turned off"), Permanent: true}
+
+// Notifier, kanalın göndericisini o anki ayarıyla döndürür (notify.Directory): panelde yapılan değişiklik bir sonraki
+// gönderimde geçerlidir. Kapalı ya da adresi çözülemeyen ortak hedefin göndericisi bağlanmadan hata verir.
+func (c *Channels) Notifier(channel string) (notify.Notifier, bool) {
+	ch, ok := c.Get(channel)
+	if !ok {
+		return nil, false
+	}
+	switch ch.Provider {
+	case providerSMTP:
+		return notify.EmailChannel{Mailer: c.mailer}, true
+	case providerSlack:
+		n := notify.SlackChannel{Key: ch.Channel, URL: ch.Secret}
+		switch {
+		case !ch.Enabled:
+			n.Blocked = errChannelOff
+		case !ch.SecretSet:
+			n.Blocked = ErrSecretUnreadable
+		}
+		return n, true
+	}
+	return nil, false
+}
+
+// testCard, ortak hedefe giden deneme iletisidir.
+var testCard = notify.Card{Title: "HealthBeat deneme iletisi", Level: model.AlertLevelInfo,
+	Fields: []notify.CardField{{Label: "Durum", Value: "Bu iletiyi görüyorsanız hedef çalışıyor."}}}
+
+// Test, kanalın kayıtlı ayarıyla hemen (kuyruğa girmeden) bir deneme iletisi gönderir; kanal kapalıyken de çalışır,
+// böylece açmadan önce denenebilir. to yalnızca e-postada kullanılır; ortak hedefin alıcısı kendisidir. Başarılıysa
+// kanal doğrulanmış (verified_at) sayılır. Gönderim hatası olduğu gibi döner (karşı tarafın yanıtı yöneticiye sorunu
+// söyler).
 func (c *Channels) Test(ctx context.Context, channel, to string) error {
 	ch, ok := c.Get(channel)
 	if !ok {
 		return ErrUnknownChannel
 	}
-	if ch.Provider != "smtp" {
+	var send func() error
+	switch ch.Provider {
+	case providerSMTP:
+		addr, err := model.NormalizeEmail(to)
+		if err != nil {
+			return &FieldError{"to", err.Error()}
+		}
+		send = func() error {
+			return c.mailer.SendWith(ctx, smtpNotifyConfig(ch), []string{addr}, "[HealthBeat] Deneme e-postası",
+				"Bu ileti HealthBeat panelindeki e-posta kanalı ayarını denemek için gönderildi. Aldıysanız ayar çalışıyor.\n")
+		}
+	case providerSlack:
+		send = func() error {
+			return notify.SlackChannel{Key: ch.Channel, URL: ch.Secret}.Send(ctx, ch.Name, notify.Message{Card: &testCard})
+		}
+	default:
 		return fmt.Errorf("%w: %s cannot be tested", ErrUnknownChannel, channel)
-	}
-	addr, err := model.NormalizeEmail(to)
-	if err != nil {
-		return &FieldError{"to", err.Error()}
 	}
 	if err := readyToSend(ch); err != nil {
 		return err
 	}
-	if err := c.mailer.SendWith(ctx, smtpNotifyConfig(ch), []string{addr}, "[HealthBeat] Deneme e-postası",
-		"Bu ileti HealthBeat panelindeki e-posta kanalı ayarını denemek için gönderildi. Aldıysanız ayar çalışıyor.\n"); err != nil {
+	if err := send(); err != nil {
 		return err
 	}
 
@@ -242,10 +372,51 @@ func mergeConfig(current, patch json.RawMessage) (map[string]any, error) {
 	return out, nil
 }
 
+// normalizeSecret, şifreyi ya da webhook adresini doğrular.
+func normalizeSecret(provider, secret string) (string, error) {
+	if provider == providerSlack {
+		u, err := notify.ParseWebhookURL(secret)
+		if err != nil {
+			return "", &FieldError{"secret", err.Error()}
+		}
+		return u, nil
+	}
+	if strings.ContainsAny(secret, "\r\n") {
+		return "", &FieldError{"secret", "satır sonu içeremez"}
+	}
+	return secret, nil
+}
+
+// channelName, bir ortak hedefin adını doğrular.
+func channelName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return "", &FieldError{"name", "ad girilmeli"}
+	case utf8.RuneCountInString(name) > maxChannelName:
+		return "", &FieldError{"name", fmt.Sprintf("en çok %d karakter olabilir", maxChannelName)}
+	case strings.ContainsFunc(name, unicode.IsControl):
+		return "", &FieldError{"name", "satır sonu gibi denetim karakterleri içeremez"}
+	}
+	return name, nil
+}
+
+func nameTaken(err error) error {
+	if errors.Is(err, store.ErrChannelNameTaken) {
+		return &FieldError{"name", "bu adda bir hedef zaten var"}
+	}
+	return err
+}
+
 // normalizeConfig, bir kanalın ayarını provider'ının kurallarıyla doğrular ve olağan biçimde döndürür.
 func normalizeConfig(provider string, config map[string]any) (json.RawMessage, error) {
 	switch provider {
-	case "smtp":
+	case providerSlack: // adres dışında ayarı yok; adres sırdır (normalizeSecret)
+		if len(config) != 0 {
+			return nil, &FieldError{"config", "bu kanalın ek ayarı yok"}
+		}
+		return json.RawMessage(`{}`), nil
+	case providerSMTP:
 		raw, _ := json.Marshal(config)
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
@@ -295,9 +466,15 @@ func DisplayConfig(ch model.NotificationChannel) json.RawMessage {
 // readyToSend, açık bir kanalın gönderim için gereken ayarlarının dolu olup olmadığını denetler.
 func readyToSend(ch model.NotificationChannel) error {
 	if ch.SecretUnreadable {
+		if Shared(ch) {
+			return &FieldError{"secret", "kayıtlı webhook adresi çözülemiyor (SECRETS_ENCRYPTION_KEY değişmiş): adres yeniden girilmeli"}
+		}
 		return &FieldError{"secret", "kayıtlı şifre çözülemiyor (SECRETS_ENCRYPTION_KEY değişmiş): şifre yeniden girilmeli"}
 	}
-	if ch.Provider == "smtp" {
+	if Shared(ch) && !ch.SecretSet {
+		return &FieldError{"secret", "webhook adresi girilmeli"}
+	}
+	if ch.Provider == providerSMTP {
 		var cfg SMTPConfig
 		_ = json.Unmarshal(ch.Config, &cfg)
 		if cfg.Host == "" || cfg.From == "" {
@@ -311,6 +488,9 @@ func readyToSend(ch model.NotificationChannel) error {
 // verildiyse eski ve yeni hâli yalnızca "ayarlı mı" olarak görünür.
 func channelChanges(old, next model.NotificationChannel, secretGiven bool) Changes {
 	changes := Changes{}
+	if old.Name != next.Name {
+		changes["name"] = Change{Old: old.Name, New: next.Name}
+	}
 	if old.Enabled != next.Enabled {
 		changes["enabled"] = Change{Old: old.Enabled, New: next.Enabled}
 	}

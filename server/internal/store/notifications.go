@@ -21,7 +21,7 @@ func NewNotifications(pool *pgxpool.Pool) *Notifications { return &Notifications
 // routeSelect, kuralı alıcının görünen adı ve kanalın adresiyle birlikte okur.
 const routeSelect = `
 SELECT r.id, r.organization_id, r.host_id, r.user_id, r.contact_id, r.channel, r.min_level, r.created_at,
-       COALESCE(u.full_name, u.email, oc.name, ''),
+       COALESCE(u.full_name, u.email, oc.name, c.name),
        COALESCE(CASE r.channel WHEN 'sms' THEN COALESCE(u.phone, oc.phone) ELSE COALESCE(u.email, oc.email) END, ''),
        c.enabled
 FROM notification_routes r
@@ -72,7 +72,7 @@ func (s *Notifications) GetByID(ctx context.Context, id uuid.UUID) (model.Notifi
 }
 
 // Create, bir kural ekler. Kapsam organizasyon, sunucu ya da hiçbiri (sistem: bütün sunucular); alıcı kullanıcı ya da
-// kişiden tam olarak biri olmalıdır.
+// kişiden tam olarak biri olmalıdır. Ortak hedefte (bkz. model.PersonalChannels) ikisi de boştur: alıcı kanalın kendisidir.
 func (s *Notifications) Create(ctx context.Context, in model.NotificationRoute) (model.NotificationRoute, error) {
 	var id uuid.UUID
 	err := s.pool.QueryRow(ctx,
@@ -97,8 +97,13 @@ func (s *Notifications) Create(ctx context.Context, in model.NotificationRoute) 
 func (s *Notifications) Update(ctx context.Context, id uuid.UUID, channel, minLevel string) (model.NotificationRoute, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE notification_routes SET channel = $2, min_level = $3 WHERE id = $1`, id, channel, minLevel)
 	if err != nil {
-		if pgErrorCode(err) == pgUniqueViolation {
+		switch pgErrorCode(err) {
+		case pgUniqueViolation:
 			return model.NotificationRoute{}, ErrRouteExists
+		case pgForeignKeyViolation:
+			return model.NotificationRoute{}, ErrRouteTargetMissing
+		case pgCheckViolation:
+			return model.NotificationRoute{}, ErrRouteShape
 		}
 		return model.NotificationRoute{}, err
 	}
@@ -137,7 +142,7 @@ type RecipientSource struct {
 // Recipient, bir alert bildiriminin tek bir alıcısıdır.
 type Recipient struct {
 	Channel string
-	Address string // e-posta adresi ya da telefon numarası
+	Address string // e-posta adresi ya da telefon numarası; ortak hedefte hedefin adı
 	Name    string
 	// ChannelOff, alıcıyı veren kuralın kanalı kapalı (ya da ayarı yapılmamış) demektir: gönderilmez, alert motoru
 	// bunu loglar.
@@ -151,6 +156,11 @@ type Recipient struct {
 	Also   []RecipientSource
 }
 
+// recipientAddressSQL, kuralın gönderileceği adrestir. Ortak hedefe giden kuralda kişi yoktur: adres yerine hedefin adı
+// kullanılır (webhook adresi bir sırdır, kuyruğa ve bildirim geçmişine yazılmaz).
+const recipientAddressSQL = `CASE WHEN r.user_id IS NULL AND r.contact_id IS NULL THEN c.name
+	WHEN r.channel = 'sms' THEN COALESCE(u.phone, k.phone) ELSE COALESCE(u.email, k.email) END`
+
 // ResolveRecipients, hostID'deki level seviyesindeki bir alert'in alıcılarını belirler (bkz. docs/MIMARI.md bölüm 8).
 // Alıcılar yalnızca bildirim kurallarından gelir; kurallar toplanır, hiçbiri diğerini ezmez:
 //
@@ -161,7 +171,8 @@ type Recipient struct {
 // Kuralın en düşük seviyesi alert seviyesinin altındaysa kural alıcı üretmez. Kullanıcı alıcılar gönderim anında da
 // panelin erişim kuralıyla süzülür (access.Scope.CanViewHost): süper admin her sunucuyu, org admin atandığı
 // organizasyonların (ve alt dallarının) sunucularını, operatör yalnızca kendisine atanmış sunucuları görür; göremeyen
-// NoAccess işaretlenir. Kişiler (sistem ya da organizasyon) panel hesabı olmadığı için süzülmez.
+// NoAccess işaretlenir. Kişiler (sistem ya da organizasyon) panel hesabı olmadığı için süzülmez;
+// ortak hedefler de (ör. Slack kanalı) süzülmez, onlara kuralı yalnızca süper admin yazar.
 //
 // Aynı kanal ve adres bir kez döner (ilk geldiği yerle: önce sistem kuralları, sonra organizasyon ve sunucu kuralları
 // alıcı adına göre; öteki kaynaklar Also'da). Aynı adresi erişimi olan bir kaynak da veriyorsa ileti gider. Hiç kural
@@ -170,8 +181,8 @@ func (s *Notifications) ResolveRecipients(ctx context.Context, hostID, orgID uui
 	rows, err := s.pool.Query(ctx, orgChainCTE(2)+`,
 	lv AS (SELECT array_position(ARRAY['info', 'warning', 'critical'], $3::text) AS rank)
 	SELECT r.channel,
-	       CASE r.channel WHEN 'sms' THEN COALESCE(u.phone, k.phone) ELSE COALESCE(u.email, k.email) END AS address,
-	       COALESCE(u.full_name, u.email, k.name, ''),
+	       `+recipientAddressSQL+`,
+	       COALESCE(u.full_name, u.email, k.name, c.name),
 	       NOT c.enabled,
 	       CASE WHEN u.id IS NULL OR u.role = $4 THEN false
 	            WHEN u.role = $5 THEN NOT EXISTS (SELECT 1 FROM user_organizations uo JOIN chain ch ON ch.id = uo.organization_id
@@ -187,9 +198,9 @@ func (s *Notifications) ResolveRecipients(ctx context.Context, hostID, orgID uui
 	LEFT JOIN organizations og ON og.id = r.organization_id
 	WHERE (r.host_id = $1 OR r.organization_id IN (SELECT id FROM chain) OR (r.organization_id IS NULL AND r.host_id IS NULL))
 	  AND array_position(ARRAY['info', 'warning', 'critical'], r.min_level) <= (SELECT rank FROM lv)
-	  AND COALESCE(CASE r.channel WHEN 'sms' THEN COALESCE(u.phone, k.phone) ELSE COALESCE(u.email, k.email) END, '') <> ''
+	  AND COALESCE(`+recipientAddressSQL+`, '') <> ''
 	ORDER BY CASE WHEN r.organization_id IS NULL AND r.host_id IS NULL THEN 0 ELSE 1 END,
-	         lower(COALESCE(u.full_name, u.email, k.name, '')), r.created_at`,
+	         lower(COALESCE(u.full_name, u.email, k.name, c.name)), r.created_at`,
 		hostID, orgID, level, model.RoleSuperAdmin, model.RoleOrgAdmin, model.RoleOperator)
 	if err != nil {
 		return nil, err

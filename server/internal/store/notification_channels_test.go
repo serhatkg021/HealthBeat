@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"healthbeat-server/internal/model"
@@ -146,5 +147,68 @@ func TestNotificationChannelWithAnUnreadableSecretIsStillReadable(t *testing.T) 
 	}
 	if saved, err = s.Save(ctx, nil, saved, str("")); err != nil || saved.SecretUnreadable || saved.SecretSet {
 		t.Fatalf("clearing an unreadable secret: %+v err=%v", saved, err)
+	}
+}
+
+// Ortak hedefin yaşamı: eklenir, adı değişince anahtarı ve sırrı korunur, kuralı varken silinemez.
+func TestSharedChannelCreateRenameDelete(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.New(t)
+	s := store.NewNotificationChannels(pool, testdb.SecretBox(t))
+	admin := testdb.User(t, pool, "admin@x.test", "super_admin", "pw")
+	const url = "https://hooks.example.test/services/T1/B1/secret"
+	in := model.NotificationChannel{Name: "#ops", Provider: "slack", Enabled: true, Config: json.RawMessage(`{}`)}
+
+	ops, err := s.Create(ctx, &admin, in, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(ops.Channel, "slack-") || ops.Name != "#ops" || !ops.Enabled || ops.Secret != url || ops.UpdatedBy == nil {
+		t.Fatalf("created channel = %+v", ops)
+	}
+	var raw string
+	if err := pool.QueryRow(ctx, `SELECT secret_enc FROM notification_channels WHERE channel = $1`, ops.Channel).Scan(&raw); err != nil || strings.Contains(raw, "hooks") {
+		t.Fatalf("stored secret = %q err=%v, want it sealed", raw, err)
+	}
+	if _, err := s.Create(ctx, &admin, in, url); !errors.Is(err, store.ErrChannelNameTaken) {
+		t.Fatalf("second channel with the same name: err=%v", err)
+	}
+	in.Name = "#test"
+	test, err := s.Create(ctx, &admin, in, url)
+	if err != nil || test.Channel == ops.Channel {
+		t.Fatalf("second channel: %+v err=%v", test, err)
+	}
+
+	// Ad değişikliği: anahtar, sır ve doğrulama korunur.
+	if _, err := s.MarkVerified(ctx, ops.Channel); err != nil {
+		t.Fatal(err)
+	}
+	ops.Name = "#operasyon"
+	renamed, err := s.Save(ctx, &admin, ops, nil)
+	if err != nil || renamed.Channel != ops.Channel || renamed.Name != "#operasyon" || renamed.Secret != url || renamed.VerifiedAt == nil {
+		t.Fatalf("after the rename: %+v err=%v", renamed, err)
+	}
+	renamed.Name = "#TEST"
+	if _, err := s.Save(ctx, &admin, renamed, nil); !errors.Is(err, store.ErrChannelNameTaken) {
+		t.Fatalf("renaming to a used name: err=%v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `INSERT INTO notification_routes (channel, min_level) VALUES ($1, 'critical')`, ops.Channel); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, ops.Channel); !errors.Is(err, store.ErrChannelInUse) {
+		t.Fatalf("deleting a channel with a rule: err=%v", err)
+	}
+	if err := s.Delete(ctx, test.Channel); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range []string{test.Channel, "email"} {
+		if err := s.Delete(ctx, ch); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("deleting %q: err=%v, want ErrNotFound", ch, err)
+		}
+	}
+	list, err := s.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("channels left = %+v err=%v, want e-mail and one Slack channel", list, err)
 	}
 }

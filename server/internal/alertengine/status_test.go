@@ -50,7 +50,7 @@ func newStatusEnv(t *testing.T, rules model.StatusRuleSet) *statusEnv {
 		Alerts: s.alerts, Pending: &fakePending{}, Thresholds: s.rules, Hosts: s.hosts,
 		Metrics: fakeMetrics{previous: &s.previous}, Organizations: fakeOrgs{}, Recipients: fakeRecipients{},
 		Tx: fakeTx{alerts: s.alerts, outbox: &fakeOutbox{}},
-	}, []notify.Notifier{&fakeNotifier{channel: model.ChannelEmail}}, "", nil)
+	}, notify.Static{&fakeNotifier{channel: model.ChannelEmail}}, "")
 	s.engine.now = func() time.Time { return s.clock }
 	return s
 }

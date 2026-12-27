@@ -34,7 +34,7 @@ var storeReasons = []struct {
 	{store.ErrStatusRuleInvalid, http.StatusBadRequest, "geçersiz durum kuralı"},
 
 	{store.ErrRouteExists, http.StatusConflict, "bu alıcı ve kanal için bu kapsamda zaten bir kural var"},
-	{store.ErrRouteTargetMissing, http.StatusNotFound, "organizasyon, sunucu, kullanıcı ya da iletişim kişisi bulunamadı"},
+	{store.ErrRouteTargetMissing, http.StatusNotFound, "organizasyon, sunucu, kullanıcı, iletişim kişisi ya da bildirim kanalı bulunamadı"},
 	{store.ErrRouteShape, http.StatusConflict, "kuralın tam olarak bir kapsamı ve bir alıcısı olmalı"},
 
 	{store.ErrMaintenanceWindowInvalid, http.StatusBadRequest, "geçersiz bakım penceresi"},

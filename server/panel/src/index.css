@@ -4509,6 +4509,47 @@ button.mobile-row-link {
   font-size: 13px;
 }
 
+/* Ortak hedefler (Slack kanalları): kartın gövdesinde liste. */
+.target-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.target-list > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.target-list > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.target-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.target-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.target-warn {
+  margin: 0;
+  font-size: 13px;
+  color: var(--status-warning-text);
+}
+
 /* Yakında: aynı iskelet, soluk; içerik anlatım ve örnektir. */
 .channel-card-soon {
   background: color-mix(in srgb, var(--surface-1) 70%, var(--bg));
@@ -6093,5 +6134,37 @@ td.actions .row-menu-button {
 
   .package-detail .detail-grid dd {
     min-width: 0;
+  }
+}
+
+/* Bildirim kuralı satırı telefonda: kanalın adı ve uyarısı birlikte sağda; dar ekranda seviye seçimi kırpılmaz. */
+@media (max-width: 640px) {
+  table.stack .rule-channel {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  table.stack .rule-channel .rule-warning {
+    margin-top: 0;
+  }
+
+  /* Kuralı yönetemeyenin satırında boş işlem hücresi yer tutmasın. */
+  table.stack td.actions:empty {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  table.stack td.rule-level {
+    flex-wrap: wrap;
+  }
+
+  table.stack td.rule-level select {
+    flex: none;
+    width: auto;
+    margin-left: auto;
   }
 }

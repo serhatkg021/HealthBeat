@@ -50,7 +50,7 @@ func TestSettingsReachTheComponentsWithoutARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokens := authsvc.NewTokenService([]byte("access-secret-access-secret-12345"), []byte("refresh-secret-refresh-secret-123"), time.Minute, time.Hour)
-	engine := alertengine.New(pool, notify.New(notify.Config{}), "")
+	engine := alertengine.New(pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{})}}, "")
 	deps := httpapi.NewDeps(pool, tokens, engine, httpapi.RateLimits{}, testdb.SecretBox(t))
 	targets := settingsTargets{
 		logLevel: new(slog.LevelVar), logFile: logFile, tokens: tokens, deps: deps, alerts: engine,

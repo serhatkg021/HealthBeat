@@ -372,9 +372,10 @@ export const settingsApi = {
 }
 
 export interface ChannelPatch {
+  name?: string // yalnızca ortak hedefte
   enabled?: boolean
   config?: Partial<SMTPConfig>
-  // "" şifreyi siler; verilmezse değişmez.
+  // Şifre ya da webhook adresi. "" şifreyi siler; verilmezse değişmez.
   secret?: string
 }
 
@@ -384,7 +385,12 @@ export const channelsApi = {
   options: () => apiRequest<ChannelOption[]>('/api/v1/notification-channels/options'),
   update: (channel: string, patch: ChannelPatch) =>
     apiRequest<ChannelInfo>(`/api/v1/notification-channels/${channel}`, { method: 'PATCH', body: patch }),
-  test: (channel: string, to: string) => apiRequest<void>(`/api/v1/notification-channels/${channel}/test`, { method: 'POST', body: { to } }),
+  // Ortak hedef (ör. bir Slack kanalı) ekler; kuralı olan hedef silinemez.
+  create: (input: ChannelPatch & { provider: string }) =>
+    apiRequest<ChannelInfo>('/api/v1/notification-channels', { method: 'POST', body: input }),
+  remove: (channel: string) => apiRequest<void>(`/api/v1/notification-channels/${channel}`, { method: 'DELETE' }),
+  // to yalnızca e-postada gereklidir; ortak hedefin alıcısı kendisidir.
+  test: (channel: string, to?: string) => apiRequest<void>(`/api/v1/notification-channels/${channel}/test`, { method: 'POST', body: { to } }),
 }
 
 // Sistem kişileri: organizasyonsuz kişiler (görmek settings.view, değiştirmek settings.manage).

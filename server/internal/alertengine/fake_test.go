@@ -2,6 +2,7 @@ package alertengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -252,11 +253,14 @@ func (f fakeRecipients) ResolveRecipients(context.Context, uuid.UUID, uuid.UUID,
 }
 
 // fakeNotifier yalnızca kanalın var olduğunu bildirir; teslimi outbox.Worker yapar (bkz. internal/outbox testleri).
-type fakeNotifier struct{ channel string }
+type fakeNotifier struct {
+	channel string
+	shared  bool // ortak hedef (ör. Slack kanalı)
+}
 
 func (f *fakeNotifier) Channel() string { return f.channel }
 
-func (f *fakeNotifier) Personal() bool { return true }
+func (f *fakeNotifier) Personal() bool { return !f.shared }
 
 func (f *fakeNotifier) Send(context.Context, string, notify.Message) error { return nil }
 
@@ -346,8 +350,9 @@ func newFakeEnv(t *testing.T, recipients fakeRecipients) *fakeEnv {
 		Organizations: fakeOrgs{org: model.Organization{ID: f.org, Name: "Acme"}},
 		Recipients:    recipients,
 		Tx:            fakeTx{alerts: f.alerts, outbox: f.outbox},
-	}, []notify.Notifier{&fakeNotifier{channel: model.ChannelEmail}, &fakeNotifier{channel: model.ChannelSMS}},
-		"https://panel.example.com/", nil)
+	}, notify.Static{&fakeNotifier{channel: model.ChannelEmail}, &fakeNotifier{channel: model.ChannelSMS},
+		&fakeNotifier{channel: "slack-1", shared: true}},
+		"https://panel.example.com/")
 	return f
 }
 
@@ -474,5 +479,22 @@ func TestFakeEngineKeepsAlertWhenNotificationCannotBeQueued(t *testing.T) {
 	}
 	if f.alerts.alerts[0].Status != model.AlertStatusResolved {
 		t.Fatalf("alert status = %s, want resolved", f.alerts.alerts[0].Status)
+	}
+}
+
+// Ayrıntılar (Card) yalnızca ortak hedefin satırına yazılır; e-posta satırı düz metin gövdeyle kalır.
+func TestFakeEngineQueuesCardForSharedChannelsOnly(t *testing.T) {
+	f := newFakeEnv(t, fakeRecipients{{Channel: model.ChannelEmail, Address: "ops@acme.test"}, {Channel: "slack-1", Address: "#ops"}})
+	f.report(95)
+	if len(f.outbox.rows) != 2 {
+		t.Fatalf("queued %d rows, want 2", len(f.outbox.rows))
+	}
+	email, slack := f.outbox.rows[0], f.outbox.rows[1]
+	if email.Payload != nil || email.Body == "" || slack.Body != email.Body {
+		t.Fatalf("e-mail payload = %s, bodies equal = %v", email.Payload, slack.Body == email.Body)
+	}
+	var card notify.Card
+	if err := json.Unmarshal(slack.Payload, &card); err != nil || card.Status != "KRİTİK" || card.Title != "Acme / web-1 (10.0.0.5) · CPU kullanım uyarısı" || len(card.Fields) == 0 {
+		t.Fatalf("slack payload = %s err=%v", slack.Payload, err)
 	}
 }

@@ -101,7 +101,7 @@ func TestPendingWriteFailureDoesNotOpenEarly(t *testing.T) {
 		Organizations: fakeOrgs{},
 		Recipients:    fakeRecipients{},
 		Tx:            fakeTx{alerts: alerts, outbox: &fakeOutbox{}},
-	}, []notify.Notifier{&fakeNotifier{channel: model.ChannelEmail}}, "", nil)
+	}, notify.Static{&fakeNotifier{channel: model.ChannelEmail}}, "")
 	e.EvaluateMetrics(context.Background(), host, org, 95, 10, nil)
 	if len(alerts.alerts) != 0 {
 		t.Fatalf("alerts = %d, want none while the pending condition cannot be recorded", len(alerts.alerts))

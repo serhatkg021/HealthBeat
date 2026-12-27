@@ -39,26 +39,28 @@ type Engine struct {
 	notifs        RecipientStore
 	maintenance   MaintenanceStore
 	tx            TxRunner
-	// notifiers, kanal adına göre bildirim kanallarıdır (bkz. notify.Notifier); olmayan kanalın alıcıları atlanır.
-	notifiers map[string]notify.Notifier
+	// channels, bildirim kanallarının göndericileridir (bkz. notify.Directory); olmayan kanalın alıcıları atlanır.
+	channels notify.Directory
 	// panelBaseURL, bildirimlerde alert'e doğrudan giden bir bağlantı eklemek için (boşsa satır hiç eklenmez). Panelden
 	// değişebilir (SetPanelBaseURL); her bildirim kuyruğa yazılırken okunur.
 	panelBaseURL atomic.Pointer[string]
 	// location, bildirimlerdeki zamanların saat dilimidir (kurulumun saat dilimi; varsayılan UTC). Panelden değişebilir
 	// (SetLocation).
 	location atomic.Pointer[time.Location]
-	// worker, alert bildirimlerini kuyruktan teslim eder; DB'siz testlerde nil.
-	worker *outbox.Worker
+	// worker e-postaları, sharedWorker ortak hedeflere (ör. Slack) giden bildirimleri kuyruktan teslim eder; DB'siz
+	// testlerde ikisi de nil.
+	worker, sharedWorker *outbox.Worker
 	// now, süre koşullarının saatidir (testler değiştirir).
 	now func() time.Time
 }
 
-// New, motoru ve alert bildirimlerinin teslim işçisini kurar; teslim için RunNotifications'ı çalıştırın.
-func New(pool *pgxpool.Pool, mailer *notify.Mailer, panelBaseURL string) *Engine {
+// New, motoru ve alert bildirimlerinin teslim işçilerini kurar; teslim için RunNotifications ve
+// RunSharedNotifications'ı çalıştırın.
+func New(pool *pgxpool.Pool, channels notify.Directory, panelBaseURL string) *Engine {
 	alerts := store.NewAlerts(pool)
 	queue := store.NewOutbox(pool, nil) // alert bildirimleri şifrelenmez
-	email := notify.EmailChannel{Mailer: mailer}
-	return newEngineWith(Stores{
+	kinds := []string{store.OutboxKindAlert}
+	e := newEngineWith(Stores{
 		Thresholds:    store.NewThresholds(pool),
 		Metrics:       store.NewMetrics(pool),
 		Alerts:        alerts,
@@ -68,12 +70,14 @@ func New(pool *pgxpool.Pool, mailer *notify.Mailer, panelBaseURL string) *Engine
 		Recipients:    store.NewNotifications(pool),
 		Maintenance:   store.NewMaintenanceWindows(pool),
 		Tx:            pgTx{pool: pool, alerts: alerts, outbox: queue},
-	}, []notify.Notifier{email}, panelBaseURL, outbox.NewWorker(queue, []string{store.OutboxKindAlert}, email))
+	}, channels, panelBaseURL)
+	e.worker, e.sharedWorker = outbox.NewWorker(queue, kinds, channels), outbox.NewSharedWorker(queue, kinds, channels)
+	return e
 }
 
 // newEngineWith, motoru verilen depolar ve kanallarla kurar; DB'siz testler sahte depolar ve sahte kanallar verir
-// (worker nil olabilir: bildirimler yalnızca kuyruğa yazılır).
-func newEngineWith(st Stores, notifiers []notify.Notifier, panelBaseURL string, worker *outbox.Worker) *Engine {
+// (işçisi yoktur: bildirimler yalnızca kuyruğa yazılır).
+func newEngineWith(st Stores, channels notify.Directory, panelBaseURL string) *Engine {
 	e := &Engine{
 		thresholds:    st.Thresholds,
 		metrics:       st.Metrics,
@@ -84,21 +88,17 @@ func newEngineWith(st Stores, notifiers []notify.Notifier, panelBaseURL string, 
 		notifs:        st.Recipients,
 		maintenance:   st.Maintenance,
 		tx:            st.Tx,
-		notifiers:     make(map[string]notify.Notifier, len(notifiers)),
-		worker:        worker,
+		channels:      channels,
 		now:           time.Now,
 	}
 	e.SetPanelBaseURL(panelBaseURL)
 	e.SetLocation(time.UTC)
-	for _, n := range notifiers {
-		e.notifiers[n.Channel()] = n
-	}
 	return e
 }
 
 // Notifier, kanalın bir göndericisi olup olmadığını (implemented) ve kişiye mi gittiğini (personal) söyler.
 func (e *Engine) Notifier(channel string) (personal, implemented bool) {
-	n, ok := e.notifiers[channel]
+	n, ok := e.channels.Notifier(channel)
 	if !ok {
 		return false, false
 	}

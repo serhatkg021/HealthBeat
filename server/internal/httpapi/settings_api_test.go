@@ -41,6 +41,7 @@ func TestSettingsEndpointsNeedSettingsPermissions(t *testing.T) {
 			{"GET", "/api/v1/settings"}, {"PATCH", "/api/v1/settings"}, {"POST", "/api/v1/settings/reset"},
 			{"GET", "/api/v1/notification-channels"}, {"PATCH", "/api/v1/notification-channels/email"},
 			{"POST", "/api/v1/notification-channels/email/test"},
+			{"POST", "/api/v1/notification-channels"}, {"DELETE", "/api/v1/notification-channels/email"},
 			{"GET", "/api/v1/system-contacts"}, {"POST", "/api/v1/system-contacts"},
 			{"PUT", "/api/v1/system-contacts/" + uuid.NewString()}, {"DELETE", "/api/v1/system-contacts/" + uuid.NewString()},
 			{"GET", "/api/v1/notification-routes/system"}, {"GET", "/api/v1/notification-recipients/system"},
@@ -368,7 +369,7 @@ func TestChannelOptionsForTheRuleScreen(t *testing.T) {
 	operator, _ := a.login("op@x.test", "operator")
 	var raw json.RawMessage
 	a.expect(200, "GET", "/api/v1/notification-channels/options", operator, nil, &raw)
-	if string(raw) != `[{"channel":"email","enabled":true,"ready":true,"personal":true,"implemented":true}]` {
+	if string(raw) != `[{"channel":"email","name":"E-posta","provider":"smtp","enabled":true,"ready":true,"personal":true,"implemented":true}]` {
 		t.Fatalf("options = %s", raw)
 	}
 	if _, err := a.pool.Exec(context.Background(), `DELETE FROM role_permissions WHERE permission_key = 'notification.view' AND role = 'operator'`); err != nil {

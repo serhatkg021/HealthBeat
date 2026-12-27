@@ -7,7 +7,7 @@ import { InfoTip } from '../components/InfoTip'
 import { HostPicker } from '../components/ScopePickers'
 import { StatusBadge } from '../components/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
-import { alertLevelLabel } from '../labels'
+import { alertLevelLabel, isSharedChannel } from '../labels'
 import { LEVEL_CHOICES, channelLabel } from './notificationRules'
 import { alsoLabel, nobodyNotified, systemCounts, skipReasonLabel, sourceLabel } from './notificationPreview'
 
@@ -194,7 +194,7 @@ function RecipientRow({ r, hostTitle, reason }: { r: PreviewRecipient; hostTitle
     <tr>
       <td className="primary">
         {r.name || '—'}
-        <div className="muted mono">{r.address}</div>
+        {isSharedChannel(r.channel) ? <div className="muted">Ortak kanal</div> : <div className="muted mono">{r.address}</div>}
       </td>
       <td className="muted" data-label="Nereden">
         <div>

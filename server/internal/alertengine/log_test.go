@@ -87,7 +87,7 @@ func TestFailedAlertEmailIsLoggedWithTheRequestThatRaisedTheAlert(t *testing.T) 
 	e := newEnv(t)
 	lines := captureLog(t)
 	// Bağlantıyı hemen reddeden bir SMTP adresi: teslim başarısız olur.
-	engine := alertengine.New(e.pool, notify.New(notify.Config{Host: "127.0.0.1", Port: "1", From: "hb@x.test"}), "")
+	engine := alertengine.New(e.pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{Host: "127.0.0.1", Port: "1", From: "hb@x.test"})}}, "")
 
 	engine.EvaluateMetrics(requestCtx(e.ctx, "req-ingest", e.host.String()), e.host, e.org, 97, 10, nil)
 	engine.Flush()

@@ -101,9 +101,10 @@ func main() {
 	}
 	email, _ := channels.Get(model.ChannelEmail)
 	mailer.SetConfig(settings.MailerConfig(email))
-	alertEngine := alertengine.New(pool, mailer, cur.PanelBaseURL)
+	alertEngine := alertengine.New(pool, channels, cur.PanelBaseURL)
 	// Alert bildirimleri kalıcı kuyruktan (notification_outbox) teslim edilir; gönderilemeyen yeniden denenir.
 	background.Go("alert notifications", alertEngine.RunNotifications)
+	background.Go("shared channel notifications", alertEngine.RunSharedNotifications)
 	background.Go("deferred maintenance notifications", alertEngine.RunDeferred)
 
 	deps := httpapi.NewDeps(pool, tokenSvc, alertEngine, rateLimits(cur), secrets)
@@ -234,9 +235,14 @@ func stopBackground(background *jobs.Runner, alertEngine *alertengine.Engine, de
 
 	drain, cancelDrain := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancelDrain()
-	if err := alertEngine.Close(drain); err != nil {
-		slog.Warn("alert notifications: not all due notifications were sent at shutdown; they stay queued", "err", err)
-	}
+	// Aynı anda: takılı bir alert kanalı şifre e-postalarının süresini tüketmez.
+	var draining sync.WaitGroup
+	defer draining.Wait()
+	draining.Go(func() {
+		if err := alertEngine.Close(drain); err != nil {
+			slog.Warn("alert notifications: not all due notifications were sent at shutdown; they stay queued", "err", err)
+		}
+	})
 	if err := deps.WaitForMail(drain); err != nil {
 		slog.Warn("password mails: not all due mails were sent at shutdown; they stay queued", "err", err)
 	}

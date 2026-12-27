@@ -37,7 +37,7 @@ Terimler: **host** = izlenen makine (panelde "sunucu"); **agent** = o makinede �
 | Panel | React, TypeScript, Vite |
 | Veritabanı | PostgreSQL ≥ 15 |
 | İletişim | REST/HTTPS |
-| Bildirim | SMTP (e-posta); veritabanı SMS/Slack/Discord/Telegram için hazır, uygulama yok |
+| Bildirim | SMTP (e-posta), Slack (incoming webhook) |
 
 PostgreSQL: ilişkisel veriler (organizasyon, sunucu, eşik, alert, kullanıcı/rol) ile zaman serisi metrik verisi tek
 veritabanında tutulur. Metrik hacmi çok büyürse aynı PostgreSQL üzerine **TimescaleDB** eklenebilir; bu yüzden `metrics`
@@ -328,13 +328,16 @@ Agent–server sürüm/protokol sözleşmesi: `docs/COMPATIBILITY.md`.
 - **Kime gider — bildirim kuralları:** kanal **nasıl** gideceğini, bildirim kuralı **kime** gideceğini söyler. Bir alert'in
   alıcıları üç kapsamdaki kuralların **toplamıdır** (hiçbiri diğerini ezmez):
   1. **Sistem kuralları** (Bildirim → Bildirim kuralları → Sistem): bütün sunucular için. Yalnızca `settings.manage`
-     yazar; alıcı yalnızca süper admin ya da **sistem kişisi** olabilir (bildirim sunucu adı, IP ve organizasyon taşır;
-     bütün sunucuları yalnızca süper admin görür).
+     yazar; alıcı süper admin, **sistem kişisi** ya da ortak bir hedef olabilir (bildirim sunucu adı, IP ve organizasyon
+     taşır; bütün sunucuları yalnızca süper admin görür).
   2. Sunucunun organizasyonunun **ve bütün üst organizasyonlarının** kuralları.
   3. Sunucunun kendi kuralları.
-  - Kural: kapsam, alıcı (panel kullanıcısı ya da kişi), kanal ve en düşük seviye. Kurala yalnızca o kapsam için seçilebilir
-    alıcılar yazılabilir (sistem: süper adminler ve sistem kişileri; organizasyon/sunucu: kapsamdaki yöneticiler, sunucuya
+  - Kural: kapsam, alıcı (panel kullanıcısı, kişi ya da ortak hedef), kanal ve en düşük seviye. Kurala yalnızca o
+    kapsam için seçilebilir alıcılar yazılabilir (sistem: süper adminler ve sistem kişileri; organizasyon/sunucu: kapsamdaki yöneticiler, sunucuya
     atanmış operatörler, organizasyon zincirinin kişileri).
+  - **Ortak hedefe giden kural** (ör. bir Slack kanalı) kişi taşımaz; alıcı hedefin kendisidir. Her kapsamda yalnızca
+    `settings.manage` yazar, değiştirir ve siler; kapsamın öteki yöneticileri kuralı yalnızca görür. Kural bir kişiden ortak
+    hedefe ya da tersine çevrilemez.
   - **Kişiler** (`contacts`, Bildirim → Kişiler): organizasyonu boş olan **sistem kişisi** (panel hesabı olmayan kişi ya da
     "NOC masası" gibi ortak adres; `settings.view` görür, `settings.manage` düzenler) ya da organizasyonun **iletişim
     kişisi** (organizasyon sayfasında düzenlenir). Kişi silinince alıcı olduğu kurallar da silinir.
@@ -345,7 +348,7 @@ Agent–server sürüm/protokol sözleşmesi: `docs/COMPATIBILITY.md`.
   - Aynı kanal ve adres bir kez bildirilir (biri birden çok kuralda geçse tek ileti alır; aynı adresi erişimi olan bir
     kaynak da veriyorsa ileti gider).
   - **Varsayılan alıcı yoktur:** süper admin ya da organizasyon yöneticisi olmak kendiliğinden bildirim almak demek değildir.
-    E-posta alan bir sistem kuralı yoksa kendine kural yazılmamış sunucuların bildirimi kimseye gitmez; panel bunu süper
+    Açık bir kanala giden sistem kuralı yoksa kendine kural yazılmamış sunucuların bildirimi kimseye gitmez; panel bunu süper
     admine bir uyarı şeridiyle söyler.
   - **"Bu alert kime gider?"** (Bildirim → Bildirim kuralları; sunucu sayfasında Ayarlar → Bildirimler): bir sunucu ve seviye
     için alıcılar gerçek gönderimin kurallarıyla (`alertengine.Engine.Preview`) hesaplanır: gidecekler kaynaklarıyla
@@ -354,17 +357,25 @@ Agent–server sürüm/protokol sözleşmesi: `docs/COMPATIBILITY.md`.
     `settings.view` olana adıyla görünür; ötekine kanal başına sayı olarak gelir.
 - **Kanallar** (`notification_channels`, Bildirim → Kanallar) sistem düzeyindedir: ayarı (ör. SMTP) ve sırrı
   (şifreli) orada tutulur; kimin hangi seviyeden alacağı kanalda değil kurallardadır. Ayarı eksik ya da kapalı kanal
-  kurallarda seçilemez. Kanallar **kişiye gider**: adres alıcının kaydından gelir (e-postası, telefonu); ortak bir hedefe
-  giden kanallar (ör. Slack webhook'u) henüz yok. Kanalı kapatılan kurallar
-  silinmez ama çalışmaz: alert motoru onları atlar ve loglar, panel kuralın yanında "kanal kapalı" gösterir. Şimdilik
-  yalnızca e-posta uygulanmıştır.
+  kurallarda seçilemez. Kanalı kapatılan kurallar silinmez ama çalışmaz: alert motoru onları atlar ve loglar, panel kuralın
+  yanında "Kanal kapalı" / "Hedef kapalı" gösterir. İki tür kanal vardır:
+  - **Kişiye giden** (e-posta): adres alıcının kaydından gelir. Tektir, eklenip silinmez.
+  - **Ortak hedef** (Slack): panelden eklenir, adlandırılır, silinir; her hedef bir satırdır ve bir Slack kanalının incoming
+    webhook adresini taşır. Anahtarı (`slack-<rastgele>`) değişmez, adı değişebilir. Kuralı olan hedef silinemez (409). Webhook
+    adresi sırdır: şifreli saklanır, API'den okunmaz, hata metnine ve loga yazılmaz. Gönderici her gönderimde kayıtlı ayardan
+    kurulur; eklenen ya da değişen hedef yeniden başlatmadan çalışır.
+  - **Slack iletisi:** başlıkta seviyenin ikonu (🛑 kritik, ⚠️ uyarı, ℹ️ bilgi, ✅ çözüldü) ve adı, organizasyon, sunucu, IP ve
+    olay; ekte değer ve zamanlar ile panel bağlantısı. Değerlerdeki `&`, `<`, `>` dönüştürülür; sunucu adındaki `<!channel>` gibi bir metin komut sayılmaz.
 - **Teslim — kalıcı kuyruk:** bildirim, alert değişikliğiyle **aynı transaction'da** `notification_outbox`'a (**alıcı başına bir
   satır**, hazır konu ve gövdeyle) yazılır; alıcılar o anki kurallara ve erişime göre çözülür. Her alıcı ayrı ileti alır:
   kişiye giden kanallarda alıcılar birbirini görmez ve bir adresin hatası yalnızca onun satırını yeniden denetir. Bir işçi satırları alıp kanalın
   `Notifier`'ıyla gönderir; başarısızlıkta geri çekilerek (30 sn, 1 dk, 2 dk… en çok 1 saat) en çok 10 kez dener, sonra
   vazgeçip ERROR loglar. Alert kaydı esastır: bildirim kuyruğa yazılamazsa alert yine kaydedilir, yalnızca o olayın
   bildirimi gitmez (ERROR). Server yeniden başlasa da bekleyen bildirim kaybolmaz; birden çok server kopyası aynı satırı
-  almaz (`FOR UPDATE SKIP LOCKED`). Şifre sıfırlama ve "şifreniz değişti" e-postaları da aynı kuyruktan gider; sıfırlama
+  almaz (`FOR UPDATE SKIP LOCKED`). **Ortak hedeflerin ayrı bir işçisi vardır**, yanıt vermeyen bir hedef e-postayı
+  bekletmez: aynı hedefe iletiler tek tek ve en az 1 sn arayla gider, istek 10 sn'de zaman aşımına uğrar. Geçici hatada
+  (429, 5xx, bağlantı) hedefin bütün iletileri en az 30 sn, `Retry-After` daha uzunsa o kadar bekler; yeniden denenen bir
+  ileti daha yeni bir iletiden sonra gelebilir. Kalıcı hatada (ör. silinmiş webhook: 404) hemen vazgeçilir. Şifre sıfırlama ve "şifreniz değişti" e-postaları da aynı kuyruktan gider; sıfırlama
   bağlantısı şifreli saklanır, bağlantıyla birlikte geçersiz olur ve yenisi istenince eski e-posta gönderilmez.
 - **Bildirim geçmişi:** alert bildirimleri alert durdukça gövdesiyle saklanır; panelde alert ayrıntısında olay olay
   gruplanmış olarak (her alıcının kendi durumu: gitti mi, ne zaman) görünür, listelerde toplu durum rozeti vardır. Alıcı adreslerini ve hata metnini yalnızca
@@ -416,7 +427,7 @@ sıfırlama, denetim kaydı), in-house dashboard, sürüm uyumluluğu, paket da�
 
 ### Sonra (henüz yok)
 
-- Ek bildirim kanalları: SMS, Slack, Discord, Telegram (şema hazır), webhook, PagerDuty
+- Ek bildirim kanalları: özel webhook, SMS, Teams, Google Chat, Discord, Telegram, PagerDuty
 - İki faktörlü doğrulama (alanlar hazır)
 - Otomatik aksiyon (self-healing), log ve ağ/port izleme
 - Tamamen özel rol/izin matrisi (veri modeli buna hazır)
