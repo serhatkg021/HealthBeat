@@ -213,6 +213,7 @@ test('recipients are counted per channel, system summary included, skipped ones 
     recipientSummary({ recipients: [r('email'), r('email')], system_summary: [{ channel: 'email', count: 2 }, { channel: 'sms', count: 1, reason: 'channel_off' }], in_maintenance: false }),
     { total: 4, channels: 'E-posta 4' },
   )
+  assert.deepEqual(recipientSummary({ recipients: [r('slack-a1'), r('email'), r('slack-b2')], system_summary: null, in_maintenance: false }), { total: 3, channels: 'Slack 2 · E-posta 1' })
   assert.deepEqual(recipientSummary({ recipients: [], system_summary: null, in_maintenance: false }), { total: 0, channels: '' })
 })
 

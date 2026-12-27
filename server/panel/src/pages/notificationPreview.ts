@@ -33,14 +33,23 @@ export const skipReasonLabel = (r: string | undefined): string => (r ? (SKIP_REA
 // ("E-posta: 2 · SMS: 1"), gitmeyenler nedenleriyle ayrı satırlarda. Sistem kuralları görünüyorsa (özet yok) ikisi de
 // boştur.
 export function systemCounts(summary: NotificationPreview['system_summary']): { sent: string; skipped: string[] } {
-  const sent: string[] = []
-  const skipped: string[] = []
+  // Aynı türdeki ortak hedefler (ör. iki Slack kanalı) tek satırda toplanır.
+  const sent = new Map<string, number>()
+  const skipped = new Map<string, { label: string; reason: string; count: number }>()
   for (const c of summary ?? []) {
-    const text = `${channelLabel(c.channel)}: ${c.count}`
-    if (c.reason) skipped.push(`${text} (${skipReasonLabel(c.reason)})`)
-    else sent.push(text)
+    const label = channelLabel(c.channel)
+    if (!c.reason) {
+      sent.set(label, (sent.get(label) ?? 0) + c.count)
+      continue
+    }
+    const key = `${label}|${c.reason}`
+    const row = skipped.get(key) ?? { label, reason: skipReasonLabel(c.reason), count: 0 }
+    skipped.set(key, { ...row, count: row.count + c.count })
   }
-  return { sent: sent.join(' · '), skipped }
+  return {
+    sent: [...sent].map(([label, n]) => `${label}: ${n}`).join(' · '),
+    skipped: [...skipped.values()].map((s) => `${s.label}: ${s.count} (${s.reason})`),
+  }
 }
 
 // nobodyNotified, bildirimin kimseye gitmeyeceğini söyler: ne gidecek bir alıcı ne de sistem kurallarından gidecek biri

@@ -14,6 +14,8 @@ import (
 // bir organizasyon (altındaki dal için de geçerli) ya da tek bir sunucudur; alıcılar yalnızca kurallardan gelir ve
 // toplanır (bkz. store.Notifications.ResolveRecipients). Sistem kurallarını görmek settings.view, yazmak settings.manage
 // ister (varsayılan olarak yalnızca süper admin); organizasyon ve sunucu kuralları notification.view/edit ve kapsama erişim.
+// Ortak hedefe (ör. bir Slack kanalı) giden kuralı her kapsamda yalnızca settings.manage yazar, değiştirir ve siler:
+// iletiyi o kanaldaki herkes görür. Kapsama erişimi olan öteki yöneticiler kuralı görür.
 
 type notificationRouteRequest struct {
 	OrganizationID *uuid.UUID `json:"organization_id"`
@@ -174,6 +176,9 @@ func (d *Deps) handleNotificationPreview(w http.ResponseWriter, r *http.Request)
 			source, also = also[0], also[1:]
 		}
 		item := previewRecipient{Name: rc.Name, Channel: rc.Channel, Address: rc.Address, Source: previewSource(source), Reason: reason}
+		if !model.PersonalChannel(rc.Channel) {
+			item.Address = "" // ortak hedefin adresi yoktur; adı Name'dedir
+		}
 		for _, a := range also {
 			item.Also = append(item.Also, previewSource(a))
 		}
@@ -207,23 +212,22 @@ func validateRouteLevel(minLevel string) error {
 	return nil
 }
 
-// routeChannelError, kanalın bir kurala seçilebilir olup olmadığını söyler: tanımlı ve server'ca gönderilebilir, kişiye
-// giden (kuralın alıcısı bir kişidir) ve açık olmalı. Seçilemiyorsa alanı adlandıran bir 400 döner.
+func channelFieldError(message string) error {
+	e := newError(http.StatusBadRequest, message)
+	e.Fields = map[string]string{"channel": message}
+	return e
+}
+
+// routeChannelError, kanalın bir kurala seçilebilir olup olmadığını söyler: tanımlı, server'ca gönderilebilir ve açık
+// olmalı. Seçilemiyorsa alanı adlandıran bir 400 döner.
 func (d *Deps) routeChannelError(channel string) error {
-	reject := func(message string) error {
-		e := newError(http.StatusBadRequest, message)
-		e.Fields = map[string]string{"channel": message}
-		return e
-	}
 	ch, ok := d.channels.Get(channel)
-	personal, implemented := d.alertEngine.Notifier(channel)
+	_, implemented := d.alertEngine.Notifier(channel)
 	switch {
 	case !ok || !implemented:
-		return reject("bu bildirim kanalı desteklenmiyor")
-	case !personal:
-		return reject("bu kanal bir kişiye gönderilmiyor; kurallarda seçilemez")
+		return channelFieldError("bu bildirim kanalı desteklenmiyor")
 	case !ch.Enabled:
-		return reject("bu kanal kapalı; önce Bildirim → Kanallar'dan açılmalı")
+		return channelFieldError("bu kanal kapalı; önce Bildirim → Kanallar'dan açılmalı")
 	}
 	return nil
 }
@@ -242,6 +246,12 @@ func (req *notificationRouteRequest) Validate() error {
 	if req.OrganizationID != nil && req.HostID != nil {
 		return errors.New("organization_id ve host_id birlikte verilemez (ikisi de boşsa kural sistem kapsamlıdır)")
 	}
+	if !model.PersonalChannel(req.Channel) {
+		if req.UserID != nil || req.ContactID != nil {
+			return errors.New("bu kanal ortak bir hedefe gider; user_id ve contact_id verilemez")
+		}
+		return nil
+	}
 	if (req.UserID == nil) == (req.ContactID == nil) {
 		return errors.New("user_id ve contact_id'den tam olarak biri verilmeli")
 	}
@@ -253,6 +263,11 @@ func (d *Deps) handleCreateRoute(w http.ResponseWriter, r *http.Request) error {
 	req, err := bind[notificationRouteRequest](r)
 	if err != nil {
 		return err
+	}
+	if !model.PersonalChannel(req.Channel) {
+		if err := d.requireSettingsManage(r, "create route", fail); err != nil {
+			return err
+		}
 	}
 	if err := d.routeChannelError(req.Channel); err != nil {
 		return err
@@ -284,12 +299,13 @@ func (d *Deps) handleCreateRoute(w http.ResponseWriter, r *http.Request) error {
 }
 
 // routeRecipientAllowed, yeni kuralın kapsamına erişimi denetler (yoksa 403/404 döner) ve alıcının o kapsamın
-// adaylarından olup olmadığını söyler. Sistem kapsamı settings.manage ister.
+// adaylarından olup olmadığını söyler (ortak hedefin alıcısı kendisidir: her kapsamda olur). Sistem kapsamı settings.manage
+// ister.
 func (d *Deps) routeRecipientAllowed(r *http.Request, req notificationRouteRequest, fail failFunc) (bool, error) {
 	var cands []store.Candidate
 	switch {
 	case req.OrganizationID == nil && req.HostID == nil:
-		if err := d.requireSystemRules(r, "create route", fail); err != nil {
+		if err := d.requireSettingsManage(r, "create route", fail); err != nil {
 			return false, err
 		}
 		list, err := d.notifs.SystemCandidates(r.Context())
@@ -332,6 +348,9 @@ func (d *Deps) routeRecipientAllowed(r *http.Request, req notificationRouteReque
 		}
 		cands = list
 	}
+	if !model.PersonalChannel(req.Channel) {
+		return true, nil
+	}
 	for _, c := range cands {
 		if (req.UserID != nil && c.UserID != nil && *c.UserID == *req.UserID) || (req.ContactID != nil && c.ContactID != nil && *c.ContactID == *req.ContactID) {
 			return true, nil
@@ -340,8 +359,8 @@ func (d *Deps) routeRecipientAllowed(r *http.Request, req notificationRouteReque
 	return false, nil
 }
 
-// requireSystemRules, sistem kapsamlı kuralları yazma iznini (settings.manage) denetler.
-func (d *Deps) requireSystemRules(r *http.Request, op string, fail failFunc) error {
+// requireSettingsManage, sistem kapsamlı ve ortak hedefe giden kuralları yazma iznini (settings.manage) denetler.
+func (d *Deps) requireSettingsManage(r *http.Request, op string, fail failFunc) error {
 	ok, err := d.perms.HasPermission(r.Context(), d.scope(r).Role(), "settings.manage")
 	if err != nil {
 		return fail(op+": check settings.manage", err)
@@ -379,6 +398,9 @@ func (d *Deps) handleUpdateRoute(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Kanalı kapalı bir kuralın seviyesi değiştirilebilir; başka bir kanala geçiş yeni kanalın seçilebilir olmasını ister.
 	if req.Channel != existing.Channel {
+		if model.PersonalChannel(req.Channel) != model.PersonalChannel(existing.Channel) {
+			return channelFieldError("kişiye giden bir kural ortak bir hedefe (ya da tersi) çevrilemez; yeni bir kural ekleyin")
+		}
 		if err := d.routeChannelError(req.Channel); err != nil {
 			return err
 		}
@@ -409,7 +431,8 @@ func (d *Deps) handleDeleteRoute(w http.ResponseWriter, r *http.Request) error {
 }
 
 // managedRoute, yoldaki kuralı yükler ve kapsamına erişimi denetler: sistem kuralı settings.manage, organizasyon ya da
-// sunucu kuralı o organizasyona (sunucunun organizasyonuna) TAM erişim ister.
+// sunucu kuralı o organizasyona (sunucunun organizasyonuna) TAM erişim ister. Ortak hedefe giden kural her kapsamda ayrıca
+// settings.manage ister.
 func (d *Deps) managedRoute(r *http.Request, op string, fail failFunc) (model.NotificationRoute, error) {
 	id, err := pathID(r, "geçersiz kimlik")
 	if err != nil {
@@ -422,10 +445,13 @@ func (d *Deps) managedRoute(r *http.Request, op string, fail failFunc) (model.No
 	if err != nil {
 		return model.NotificationRoute{}, fail(op+": lookup notification route", err)
 	}
-	if route.OrganizationID == nil && route.HostID == nil {
-		if err := d.requireSystemRules(r, op, fail); err != nil {
+	system := route.OrganizationID == nil && route.HostID == nil
+	if system || !model.PersonalChannel(route.Channel) {
+		if err := d.requireSettingsManage(r, op, fail); err != nil {
 			return model.NotificationRoute{}, err
 		}
+	}
+	if system {
 		return route, nil
 	}
 	orgID := uuid.Nil

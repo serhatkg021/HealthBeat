@@ -326,14 +326,14 @@ export const ALL_RULE_ITEMS: RuleItem[] = TOPICS.flatMap((t) => topicItems(t, 's
 // kaynaklı alıcılar yalnızca sayı olarak gelir; onlar da sayılır.
 export function recipientSummary(p: Pick<NotificationPreview, 'recipients' | 'system_summary' | 'in_maintenance'>): { total: number; channels: string } {
   const counts = new Map<string, number>()
-  const add = (channel: string, n: number) => counts.set(channel, (counts.get(channel) ?? 0) + n)
+  const add = (channel: string, n: number) => counts.set(channelLabel(channel), (counts.get(channelLabel(channel)) ?? 0) + n)
   for (const r of p.recipients) add(r.channel, 1)
   for (const c of p.system_summary ?? []) if (!c.reason) add(c.channel, c.count)
   let total = 0
   const parts: string[] = []
-  for (const [channel, n] of counts) {
+  for (const [label, n] of counts) {
     total += n
-    parts.push(`${channelLabel(channel)} ${n}`)
+    parts.push(`${label} ${n}`)
   }
   return { total, channels: parts.join(' · ') }
 }

@@ -11,8 +11,8 @@ export interface SystemNotice {
   to?: string
 }
 
-// Alt çubuktaki şeritte gösterilen kurulum geneli uyarılar. Bildirim boşluğu (e-posta kanalı kapalı ya da e-posta alan
-// sistem kuralı yok) yalnızca ayarları görebilenlere sorulur; sayfa değişince ve kanal, sistem kişisi ya da sistem kuralı
+// Alt çubuktaki şeritte gösterilen kurulum geneli uyarılar. Bildirim boşluğu (açık kanal ya da açık bir kanala
+// giden sistem kuralı yok) yalnızca ayarları görebilenlere sorulur; sayfa değişince ve kanal, sistem kişisi ya da sistem kuralı
 // değişince yeniden bakılır. Sürüm uyumsuzluğu herkese gösterilir.
 export function useSystemNotices(canViewSettings: boolean, versionMismatch: string | null): SystemNotice[] {
   const [gap, setGap] = useState<NotificationGap | null>(null)

@@ -48,10 +48,12 @@ type AppSettings struct {
 	UpdatedBy *uuid.UUID
 }
 
-// NotificationChannel, sistem düzeyindeki bir bildirim kanalıdır (notification_channels satırı). Secret çözülmüş şifre ya da
-// token'dır: yalnızca server içinde kullanılır, API'ye asla verilmez.
+// NotificationChannel, sistem düzeyindeki bir bildirim kanalıdır (notification_channels satırı): e-posta ya da ortak bir
+// hedef (ör. bir Slack kanalı). Secret çözülmüş şifre, token ya da webhook adresidir: yalnızca server içinde kullanılır,
+// API'ye asla verilmez.
 type NotificationChannel struct {
-	Channel   string
+	Channel   string // değişmeyen anahtar; kurallar, kuyruk ve şifreli sır buna bağlıdır
+	Name      string // görünen ad; değiştirilebilir
 	Provider  string // kanalın gerçekleştirimi (email → smtp)
 	Enabled   bool
 	Config    json.RawMessage // sır olmayan ayarlar; biçimini provider belirler

@@ -10,9 +10,11 @@ package alertengine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -81,7 +83,7 @@ type SkippedRecipient struct {
 // önizleme de bunu kullanır: ikisi ayrışamaz.
 func (e *Engine) deliverable(recipients []store.Recipient) (send []store.Recipient, skipped []SkippedRecipient) {
 	for _, r := range recipients {
-		switch _, implemented := e.notifiers[r.Channel]; {
+		switch _, implemented := e.Notifier(r.Channel); {
 		case r.NoAccess:
 			skipped = append(skipped, SkippedRecipient{Recipient: r, Reason: SkipNoAccess})
 		case r.ChannelOff:
@@ -122,11 +124,20 @@ func (e *Engine) enqueue(ctx context.Context, tx Tx, p pending, event string, al
 		return nil
 	}
 	msg := buildMessage(alert, p.mc, *e.panelBaseURL.Load(), e.location.Load())
+	card, err := json.Marshal(msg.Card)
+	if err != nil {
+		return fmt.Errorf("encode notification card: %w", err)
+	}
 	alertID := alert.ID
 	for _, r := range p.recipients {
+		// Ayrıntılar yalnızca onları kullanan ortak hedeflerin satırına yazılır; e-posta düz metin gövdeyle gider.
+		payload := card
+		if personal, _ := e.Notifier(r.Channel); personal {
+			payload = nil
+		}
 		if _, err := tx.Outbox().Enqueue(ctx, store.OutboxMessage{
 			Kind: store.OutboxKindAlert, Channel: r.Channel, Recipients: []string{r.Address},
-			Subject: msg.Subject, Body: msg.Body, AlertID: &alertID, AlertEvent: event, AlertLevel: alert.Level,
+			Subject: msg.Subject, Body: msg.Body, Payload: payload, AlertID: &alertID, AlertEvent: event, AlertLevel: alert.Level,
 			RequestID: logging.RequestID(ctx),
 		}); err != nil {
 			return fmt.Errorf("enqueue %s notification: %w", r.Channel, err)
@@ -181,6 +192,7 @@ func (e *Engine) change(ctx context.Context, p pending, event string, fn func(tx
 	})
 	if err == nil && notified && e.worker != nil {
 		e.worker.Wake()
+		e.sharedWorker.Wake()
 	}
 	return err
 }
@@ -300,31 +312,42 @@ func (e *Engine) messageContext(ctx context.Context, hostID, orgID uuid.UUID) me
 	return mc
 }
 
-// Flush, şu an teslim zamanı gelmiş alert bildirimlerini teslim etmeyi dener ve arka planda sürmekte olan bir teslim
-// turunun bitmesini bekler. Testler içindir; üretimde teslimi RunNotifications yapar.
+// Flush, şu an teslim zamanı gelmiş alert bildirimlerini teslim etmeyi dener ve arka planda sürmekte olan teslim
+// turlarının bitmesini bekler. Testler içindir; üretimde teslimi RunNotifications ve RunSharedNotifications yapar.
 func (e *Engine) Flush() {
-	if e.worker == nil {
-		return
-	}
-	if _, err := e.worker.DeliverDue(context.Background()); err != nil {
+	if err := e.deliverDue(context.Background()); err != nil {
 		slog.Error("alert engine: flush notifications", "err", err)
 	}
 }
 
-// RunNotifications, ctx bitene kadar alert bildirimlerini kuyruktan teslim eder (bkz. outbox.Worker). Kendi
-// goroutine'inde çalıştırın.
+// RunNotifications, ctx bitene kadar alert e-postalarını kuyruktan teslim eder (bkz. outbox.Worker). Kendi goroutine'inde
+// çalıştırın.
 func (e *Engine) RunNotifications(ctx context.Context) {
 	if e.worker != nil {
 		e.worker.Run(ctx)
 	}
 }
 
+// RunSharedNotifications, RunNotifications'ın ortak hedefler (ör. Slack kanalları) için olanıdır.
+func (e *Engine) RunSharedNotifications(ctx context.Context) {
+	if e.sharedWorker != nil {
+		e.sharedWorker.Run(ctx)
+	}
+}
+
 // Close, kapanışta teslim zamanı gelmiş bildirimleri ctx süresi içinde göndermeyi dener. Gönderilemeyenler kaybolmaz:
 // kuyrukta kalır ve bir sonraki açılışta gönderilir.
-func (e *Engine) Close(ctx context.Context) error {
+func (e *Engine) Close(ctx context.Context) error { return e.deliverDue(ctx) }
+
+// deliverDue, iki işçiyi aynı anda çalıştırır: biri takılırsa öteki süresini kaybetmez.
+func (e *Engine) deliverDue(ctx context.Context) error {
 	if e.worker == nil {
 		return nil
 	}
+	var g sync.WaitGroup
+	var sharedErr error
+	g.Go(func() { _, sharedErr = e.sharedWorker.DeliverDue(ctx) })
 	_, err := e.worker.DeliverDue(ctx)
-	return err
+	g.Wait()
+	return errors.Join(err, sharedErr)
 }

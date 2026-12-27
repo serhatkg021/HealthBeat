@@ -1174,3 +1174,101 @@ func TestThresholdOffMigrationAndRollback(t *testing.T) {
 		t.Fatalf("upgrading again: applied=%d err=%v, want 000011 re-applied", len(applied), err)
 	}
 }
+
+// 000012: ortak hedefler (ör. Slack). Var olan e-posta kanalı, kuralı ve bekleyen bildirimi yükseltmede ve geri almada
+// korunur; ortak hedef yalnızca kişisiz, e-posta yalnızca kişili kural kabul eder; geri alma ortak hedefleri siler.
+func TestSharedChannelsMigrationAndRollback(t *testing.T) {
+	ctx := context.Background()
+	pool := testdb.NewEmpty(t)
+	runner := func(fsys fs.FS) *migrate.Runner {
+		t.Helper()
+		r, err := migrate.New(pool, fsys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	latest, old := runner(upTo(t, "000012")), runner(upTo(t, "000011"))
+	if _, err := old.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) error {
+		_, err := pool.Exec(ctx, sql, args...)
+		return err
+	}
+	must := func(sql string, args ...any) {
+		t.Helper()
+		if err := exec(sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contact := uuid.New()
+	must(`INSERT INTO contacts (id, name, email) VALUES ($1, 'NOC', 'noc@x.test')`, contact)
+	must(`UPDATE notification_channels SET enabled = true, secret_enc = 'sealed' WHERE channel = 'email'`)
+	must(`INSERT INTO notification_routes (contact_id, channel, min_level) VALUES ($1, 'email', 'warning')`, contact)
+	must(`INSERT INTO notification_outbox (id, kind, channel, recipients, subject, body, alert_event, alert_level)
+	      VALUES (gen_random_uuid(), 'alert', 'email', ARRAY['noc@x.test'], 'k', 'g', 'opened', 'warning')`)
+	// state, kanalları, kuralları ve kuyruğu tek metinde özetler (yalnızca iki sürümde de olan sütunlar).
+	state := func() string {
+		t.Helper()
+		var out string
+		if err := pool.QueryRow(ctx, `SELECT string_agg(row, ' ' ORDER BY row) FROM (
+			SELECT concat_ws(':', 'channel', channel, provider, enabled, config, secret_enc) AS row FROM notification_channels
+			UNION ALL SELECT concat_ws(':', 'route', user_id, contact_id, channel, min_level) FROM notification_routes
+			UNION ALL SELECT concat_ws(':', 'queue', channel, recipients, subject, body) FROM notification_outbox) r`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := state()
+
+	if applied, err := latest.Up(ctx); err != nil || len(applied) != 1 {
+		t.Fatalf("upgrading: applied=%d err=%v, want only 000012", len(applied), err)
+	}
+	if got := state(); got != before {
+		t.Fatalf("after the upgrade: %q, want %q", got, before)
+	}
+	var name string
+	if err := pool.QueryRow(ctx, `SELECT name FROM notification_channels WHERE channel = 'email'`).Scan(&name); err != nil || name != "E-posta" {
+		t.Fatalf("e-mail channel name = %q err=%v", name, err)
+	}
+
+	must(`INSERT INTO notification_channels (channel, name, provider) VALUES ('slack-1', '#ops', 'slack')`)
+	must(`INSERT INTO notification_channels (channel, name, provider) VALUES ('other-1', '#ops', 'other')`)
+	must(`INSERT INTO notification_routes (channel, min_level) VALUES ('slack-1', 'critical')`)
+	must(`UPDATE notification_outbox SET payload = '{"host": "h"}'`)
+	for name, err := range map[string]error{
+		"same name, same provider":   exec(`INSERT INTO notification_channels (channel, name, provider) VALUES ('slack-2', '#OPS', 'slack')`),
+		"name with outer spaces":     exec(`INSERT INTO notification_channels (channel, name, provider) VALUES ('slack-2', ' #x', 'slack')`),
+		"e-mail rule without person": exec(`INSERT INTO notification_routes (channel, min_level) VALUES ('email', 'warning')`),
+		"shared rule with a person":  exec(`INSERT INTO notification_routes (contact_id, channel, min_level) VALUES ($1, 'slack-1', 'warning')`, contact),
+		"second rule, same scope":    exec(`INSERT INTO notification_routes (channel, min_level) VALUES ('slack-1', 'warning')`),
+		"channel with rules deleted": exec(`DELETE FROM notification_channels WHERE channel = 'slack-1'`),
+	} {
+		if err == nil {
+			t.Errorf("%s: accepted, want it refused", name)
+		}
+	}
+
+	if err := old.RequireUpToDate(ctx); !errors.Is(err, migrate.ErrDatabaseNewer) {
+		t.Fatalf("old binary on the new schema: err=%v, want ErrDatabaseNewer", err)
+	}
+	down, err := fs.ReadFile(migrations.FS, "000012_shared_channels.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(string(down))
+	must(`DELETE FROM healthbeat_migrations WHERE version = 12`)
+	if err := old.RequireUpToDate(ctx); err != nil {
+		t.Fatalf("old binary after the down migration: %v, want it to start", err)
+	}
+	if got := state(); got != before {
+		t.Fatalf("after the down migration: %q, want %q", got, before)
+	}
+	if err := exec(`INSERT INTO notification_routes (channel, min_level) VALUES ('email', 'warning')`); err == nil {
+		t.Error("after the down migration a rule without a recipient was accepted")
+	}
+	if applied, err := latest.Up(ctx); err != nil || len(applied) != 1 {
+		t.Fatalf("upgrading again: applied=%d err=%v, want 000012 re-applied", len(applied), err)
+	}
+}

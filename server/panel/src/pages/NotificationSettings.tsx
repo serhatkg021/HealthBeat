@@ -11,7 +11,7 @@ import { InfoTip } from '../components/InfoTip'
 import { Modal } from '../components/Modal'
 import { StatusBadge } from '../components/StatusBadge'
 import type { ChannelInfo, ContactInput, SystemContact } from '../types/api'
-import { SETTINGS_CHANGED, channelStatus } from './settingsForm'
+import { SETTINGS_CHANGED, channelStatus, sharedStatus } from './settingsForm'
 import { formatDateTime } from './datetime'
 
 
@@ -25,7 +25,8 @@ const announce = () => window.dispatchEvent(new Event(SETTINGS_CHANGED))
 // ---------------------------------------------------------------- bildirim kanalları
 
 // Kanallar 2 sütunlu kart ızgarasıdır; her kart aynı iskelettedir (ChannelCard): simge, ad ve açıklama, durum; iki satırlık
-// özet; altta işlemler. Gerçek kanallar (şimdilik e-posta) ayarını bir pencerede düzenler; henüz gelmemiş kanallar
+// özet; altta işlemler. Ayarlar bir pencerede düzenlenir. E-posta tektir; Slack'in birden çok hedefi olabilir, kartı
+// onların listesidir. Henüz gelmemiş kanallar
 // "Yakında" kartıdır (soluk, örnek satırla, işlemsiz).
 export function ChannelsSection({ canEdit }: { canEdit: boolean }) {
   const [channels, setChannels] = useState<ChannelInfo[] | null>(null)
@@ -55,14 +56,16 @@ export function ChannelsSection({ canEdit }: { canEdit: boolean }) {
             reload={load}
           />
         )}
-        <ChannelCard
-          soon
-          icon={<SlackLogo />}
-          brand
-          title="Slack"
-          description="Kanal webhook’u ile alert iletisi; Mattermost ve Rocket.Chat de aynı biçimle çalışır."
-          lines={['Örnek: #ops · #geliştirici', 'Bir kanala birden çok hedef eklenebilecek']}
-        />
+        {channels && (
+          <SlackChannelCard
+            targets={channels.filter((c) => c.provider === 'slack')}
+            canEdit={canEdit}
+            onChanged={() => {
+              load()
+              announce()
+            }}
+          />
+        )}
         <ChannelCard
           soon
           icon={<Smartphone size={19} strokeWidth={1.75} />}
@@ -103,7 +106,7 @@ function ChannelCard({
   description: string
   status?: { label: string; tone: ComponentProps<typeof StatusBadge>['tone'] }
   soon?: boolean
-  lines: ReactNode[]
+  lines?: ReactNode[]
   children?: ReactNode
   actions?: ReactNode
 }) {
@@ -124,7 +127,7 @@ function ChannelCard({
       </div>
       <div className="channel-card-body">
         {children}
-        {lines.map((line, i) => (
+        {lines?.map((line, i) => (
           <p key={i} className={i === 0 ? 'channel-line' : 'channel-line channel-line-meta'}>
             {line}
           </p>
@@ -232,13 +235,244 @@ function EmailChannelCard({
   )
 }
 
+// SlackChannelCard, Slack hedeflerinin kartıdır: her hedef bir Slack kanalıdır ve kendi webhook adresi vardır. Hedefin
+// işlemleri satırındaki "⋯" menüsündedir; ekleme ve düzenleme bir pencerede yapılır.
+function SlackChannelCard({ targets, canEdit, onChanged }: { targets: ChannelInfo[]; canEdit: boolean; onChanged: () => void }) {
+  const [editing, setEditing] = useState<ChannelInfo | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<ChannelInfo | null>(null)
+  const [result, setResult] = useState<{ text: string; failed?: boolean } | null>(null)
+  const sorted = [...targets].sort((a, b) => a.name.localeCompare(b.name, 'tr'))
+
+  async function handleTest(t: ChannelInfo) {
+    setResult({ text: `${t.name} hedefine deneme iletisi gönderiliyor…` })
+    try {
+      await channelsApi.test(t.channel)
+      setResult({ text: `Deneme iletisi ${t.name} hedefine gönderildi.` })
+      onChanged()
+    } catch (err) {
+      setResult({ text: `${t.name}: ${message(err, 'deneme gönderilemedi')}`, failed: true })
+    }
+  }
+
+  return (
+    <ChannelCard
+      icon={<SlackLogo />}
+      brand
+      title="Slack"
+      info={
+        <InfoTip label="Slack">
+          Her hedef bir Slack kanalıdır ve kendi webhook adresi vardır; adres, Slack uygulamanızın Incoming Webhooks sayfasından alınır.
+          Hangi alert’in hangi hedefe gideceği bildirim kurallarındadır.
+        </InfoTip>
+      }
+      description="Alert iletileri ortak bir Slack kanalına düşer."
+      status={sharedStatus(targets)}
+      lines={targets.length === 0 ? ['Henüz hedef eklenmedi.'] : undefined}
+      actions={
+        canEdit && (
+          <button className="btn btn-sm btn-primary" type="button" onClick={() => { setResult(null); setEditing('new') }}>
+            <Plus size={14} strokeWidth={1.9} />
+            Hedef ekle
+          </button>
+        )
+      }
+    >
+      {result && (
+        <div className={result.failed ? 'error-banner' : 'notice notice-info'} role="status">
+          {result.text}
+        </div>
+      )}
+      {targets.length > 0 && (
+        <ul className="target-list">
+          {sorted.map((t) => (
+            <li key={t.channel}>
+              <div className="target-text">
+                <div className="target-name">
+                  {t.name}
+                  {!t.enabled && <StatusBadge tone="neutral">Kapalı</StatusBadge>}
+                </div>
+                <p className="channel-line channel-line-meta">
+                  {t.verified_at ? `Son deneme başarılı · ${when(t.verified_at)}` : 'Henüz başarılı deneme yok'} ·{' '}
+                  <span className="nowrap">{t.rule_count > 0 ? `${t.rule_count} kural kullanıyor` : 'kullanan kural yok'}</span>
+                </p>
+                {t.secret_unreadable && <p className="target-warn">Kayıtlı webhook adresi çözülemiyor (şifreleme anahtarı değişmiş); yeniden girin.</p>}
+                {!t.enabled && t.rule_count > 0 && <p className="target-warn">Kapalıyken {t.rule_count} kural çalışmıyor.</p>}
+              </div>
+              {canEdit && (
+                <RowMenu
+                  label={t.name}
+                  items={[
+                    ...(t.ready ? [{ label: 'Deneme gönder', icon: Send, onSelect: () => void handleTest(t) }] : []),
+                    { label: 'Düzenle', icon: Pencil, onSelect: () => { setResult(null); setEditing(t) } },
+                    { label: 'Sil', icon: Trash2, danger: true, separated: true, onSelect: () => { setResult(null); setDeleting(t) } },
+                  ]}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={editing !== null} title={editing === 'new' ? 'Slack hedefi ekle' : 'Slack hedefini düzenle'} onClose={() => setEditing(null)}>
+        {editing && (
+          <SlackTargetForm
+            target={editing === 'new' ? null : editing}
+            onCancel={() => setEditing(null)}
+            onSaved={() => {
+              setEditing(null)
+              setResult({ text: 'Kaydedildi. Hedefi ⋯ menüsündeki “Deneme gönder” ile doğrulayın.' })
+              onChanged()
+            }}
+          />
+        )}
+      </Modal>
+      <Modal open={deleting !== null} size="sm" title="Hedefi sil" onClose={() => setDeleting(null)}>
+        {deleting && (
+          <SlackTargetDelete
+            target={deleting}
+            onClose={() => setDeleting(null)}
+            onDeleted={() => {
+              setDeleting(null)
+              setResult({ text: `${deleting.name} silindi.` })
+              onChanged()
+            }}
+          />
+        )}
+      </Modal>
+    </ChannelCard>
+  )
+}
+
+// SlackTargetForm, hedefin formudur (target null ise yeni hedef). Kayıtlı webhook adresi asla geri okunmaz: boş bırakılırsa
+// değişmez.
+function SlackTargetForm({ target, onSaved, onCancel }: { target: ChannelInfo | null; onSaved: () => void; onCancel: () => void }) {
+  const [name, setName] = useState(target?.name ?? '')
+  const [url, setUrl] = useState('')
+  const [enabled, setEnabled] = useState(target?.enabled ?? true)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function handleSave(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    setErrors({})
+    const secret = url.trim()
+    try {
+      if (target) await channelsApi.update(target.channel, { name: name.trim(), enabled, ...(secret ? { secret } : {}) })
+      else await channelsApi.create({ provider: 'slack', name: name.trim(), enabled, secret })
+      onSaved()
+    } catch (err) {
+      // Alanı belli olan hata yalnızca alanın altında yazılır.
+      if (err instanceof ApiError && err.fields) setErrors(err.fields)
+      else setError(message(err, 'hedef kaydedilemedi'))
+      setBusy(false)
+    }
+  }
+
+  const field = (key: string) => errors[key] && <p className="field-error flush">{errors[key]}</p>
+
+  return (
+    <form onSubmit={handleSave}>
+      {error && <div className="error-banner">{error}</div>}
+      <label className="check-row">
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+        Hedef açık
+      </label>
+      {field('enabled')}
+      <div className="form-row">
+        <FieldLabel htmlFor="slack-name" label="Ad" hint="Kurallarda ve bildirim geçmişinde bu ad görünür. Slack kanalının adını yazmak yeterli." />
+        <input id="slack-name" value={name} placeholder="#ops" maxLength={80} required onChange={(e) => setName(e.target.value)} />
+        {field('name')}
+      </div>
+      <div className="form-row">
+        <FieldLabel
+          htmlFor="slack-url"
+          label="Webhook adresi"
+          hint="Slack uygulamanızın Incoming Webhooks sayfasındaki adres. Şifreli saklanır ve kaydedildikten sonra gösterilmez."
+        />
+        <input
+          id="slack-url"
+          type="password"
+          value={url}
+          autoComplete="new-password"
+          required={!target?.secret_set}
+          placeholder={target?.secret_set ? '•••• kayıtlı (değiştirmek için yazın)' : 'https://hooks.slack.com/services/…'}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        {field('secret')}
+      </div>
+      <div className="form-actions">
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          <Save size={15} strokeWidth={1.9} />
+          Kaydet
+        </button>
+        <button className="btn" type="button" onClick={onCancel}>
+          Vazgeç
+        </button>
+      </div>
+    </form>
+  )
+}
+
+// SlackTargetDelete, silme onayıdır; kuralı olan hedef silinemez (server da reddeder).
+function SlackTargetDelete({ target, onDeleted, onClose }: { target: ChannelInfo; onDeleted: () => void; onClose: () => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function handleDelete() {
+    setBusy(true)
+    setError(null)
+    try {
+      await channelsApi.remove(target.channel)
+      onDeleted()
+    } catch (err) {
+      setError(message(err, 'hedef silinemedi'))
+      setBusy(false)
+    }
+  }
+
+  if (target.rule_count > 0) {
+    return (
+      <>
+        <p>
+          <strong>{target.name}</strong> silinemiyor: {target.rule_count} bildirim kuralı kullanıyor. Önce kuralları silin.
+        </p>
+        <div className="form-actions">
+          <button className="btn" type="button" onClick={onClose}>
+            Kapat
+          </button>
+        </div>
+      </>
+    )
+  }
+  return (
+    <>
+      {error && <div className="error-banner">{error}</div>}
+      <p>
+        <strong>{target.name}</strong> ve kayıtlı webhook adresi silinecek. Slack’teki kanal ve eski iletiler etkilenmez.
+      </p>
+      <div className="form-actions">
+        <button className="btn btn-danger" type="button" disabled={busy} onClick={handleDelete}>
+          <Trash2 size={15} strokeWidth={1.9} />
+          Sil
+        </button>
+        <button className="btn" type="button" onClick={onClose}>
+          Vazgeç
+        </button>
+      </div>
+    </>
+  )
+}
+
 // EmailChannelForm, e-posta kanalının ayar formudur (pencerede): açık/kapalı, SMTP sunucusu, port, gönderen, kullanıcı
 // adı ve şifre. Server'ın doğrulama hataları alanın altında gösterilir.
 function EmailChannelForm({ channel, onSaved, onCancel }: { channel: ChannelInfo; onSaved: (c: ChannelInfo) => void; onCancel: () => void }) {
-  const [host, setHost] = useState(channel.config.host)
-  const [port, setPort] = useState(String(channel.config.port))
-  const [username, setUsername] = useState(channel.config.username)
-  const [from, setFrom] = useState(channel.config.from)
+  const [host, setHost] = useState(channel.config.host ?? '')
+  const [port, setPort] = useState(String(channel.config.port ?? ''))
+  const [username, setUsername] = useState(channel.config.username ?? '')
+  const [from, setFrom] = useState(channel.config.from ?? '')
   const [secret, setSecret] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
   const [enabled, setEnabled] = useState(channel.enabled)

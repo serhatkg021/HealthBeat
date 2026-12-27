@@ -80,7 +80,7 @@ func (d *Deps) SetPasswordReset(m Mailer, baseURL string) {
 	d.SetPanelBaseURL(baseURL)
 	d.mailWorker = nil
 	if m != nil {
-		d.mailWorker = outbox.NewWorker(d.outbox, accountMailKinds, mailerChannel{m})
+		d.mailWorker = outbox.NewWorker(d.outbox, accountMailKinds, notify.Static{mailerChannel{m}})
 	}
 }
 

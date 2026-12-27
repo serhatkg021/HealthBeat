@@ -11,8 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"healthbeat-server/internal/notify"
+	"healthbeat-server/internal/store"
 	"healthbeat-server/internal/testdb"
 	"healthbeat-server/internal/testsmtp"
+	"healthbeat-server/internal/testwebhook"
 )
 
 // hungSMTP bağlantıları kabul eder ve hiç konuşmaz: ölü/kara deliğe düşmüş bir relay.
@@ -112,7 +114,7 @@ func (f *fixture) makeDue(t *testing.T) {
 func TestHungSMTPDoesNotBlockIngest(t *testing.T) {
 	f := newFixture(t, 1)
 	hung := startHungSMTP(t)
-	e := New(f.pool, hung.mailer(), "")
+	e := New(f.pool, notify.Static{notify.EmailChannel{Mailer: hung.mailer()}}, "")
 
 	start := time.Now()
 	e.EvaluateMetrics(context.Background(), f.hosts[0], f.org, 97, 10, nil)
@@ -142,7 +144,7 @@ func TestHungSMTPDoesNotBlockIngest(t *testing.T) {
 func TestNotificationSurvivesSMTPOutageAndRestart(t *testing.T) {
 	f := newFixture(t, 1)
 	down := notify.New(notify.Config{Host: "127.0.0.1", Port: "1", From: "hb@x.test"}) // bağlantıyı hemen reddeder
-	e := New(f.pool, down, "")
+	e := New(f.pool, notify.Static{notify.EmailChannel{Mailer: down}}, "")
 
 	e.EvaluateMetrics(context.Background(), f.hosts[0], f.org, 97, 10, nil)
 	e.Flush()
@@ -157,7 +159,7 @@ func TestNotificationSurvivesSMTPOutageAndRestart(t *testing.T) {
 
 	// "Yeniden başlatma": aynı veritabanı üzerinde yeni bir motor, çalışan bir SMTP ile.
 	smtp := testsmtp.Start(t)
-	restarted := New(f.pool, notify.New(notify.Config{Host: smtp.Host, Port: smtp.Port, From: "hb@x.test"}), "")
+	restarted := New(f.pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{Host: smtp.Host, Port: smtp.Port, From: "hb@x.test"})}}, "")
 	f.makeDue(t)
 	restarted.Flush()
 	if msgs := smtp.Messages(); len(msgs) != 1 {
@@ -172,7 +174,7 @@ func TestNotificationSurvivesSMTPOutageAndRestart(t *testing.T) {
 func TestCloseDeliversDueNotificationsAndLaterOnesWait(t *testing.T) {
 	f := newFixture(t, 3)
 	smtp := testsmtp.Start(t)
-	e := New(f.pool, notify.New(notify.Config{Host: smtp.Host, Port: smtp.Port, From: "hb@x.test"}), "")
+	e := New(f.pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{Host: smtp.Host, Port: smtp.Port, From: "hb@x.test"})}}, "")
 
 	for _, c := range f.hosts[:2] {
 		e.EvaluateMetrics(context.Background(), c, f.org, 97, 10, nil)
@@ -204,7 +206,7 @@ func TestCloseDeliversDueNotificationsAndLaterOnesWait(t *testing.T) {
 func TestAlertIsRecordedWhenNotificationCannotBeQueued(t *testing.T) {
 	f := newFixture(t, 1)
 	ctx := context.Background()
-	e := New(f.pool, notify.New(notify.Config{}), "")
+	e := New(f.pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{})}}, "")
 	if _, err := f.pool.Exec(ctx, `ALTER TABLE notification_outbox RENAME TO notification_outbox_away`); err != nil {
 		t.Fatal(err)
 	}
@@ -222,5 +224,44 @@ func TestAlertIsRecordedWhenNotificationCannotBeQueued(t *testing.T) {
 	e.EvaluateMetrics(ctx, f.hosts[0], f.org, 20, 10, nil) // çözülme bildirimi normal yazılır
 	if pending, _ := f.outboxRows(t); pending != 1 {
 		t.Fatalf("pending = %d after the alert resolved, want the resolution notification", pending)
+	}
+}
+
+// Yanıt vermeyen bir webhook e-postayı ne çalışırken ne kapanışta bekletir.
+func TestHungWebhookDoesNotDelayEmail(t *testing.T) {
+	for name, deliver := range map[string]func(ctx context.Context, e *Engine){
+		"running": func(ctx context.Context, e *Engine) {
+			var g sync.WaitGroup
+			g.Go(func() { e.RunNotifications(ctx) })
+			g.Go(func() { e.RunSharedNotifications(ctx) })
+			g.Wait()
+		},
+		"shutdown": func(ctx context.Context, e *Engine) { _ = e.Close(ctx) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, 1)
+			smtp := testsmtp.Start(t)
+			hook := testwebhook.Start(t, testwebhook.Reply{Status: 200, Delay: time.Minute})
+			e := New(f.pool, notify.Static{notify.SlackChannel{Key: "slack-1", URL: hook.URL},
+				notify.EmailChannel{Mailer: notify.New(notify.Config{Host: smtp.Host, Port: smtp.Port, From: "hb@x.test"})}}, "")
+			// Webhook satırı daha eskidir: tek bir işçi olsaydı e-posta onun arkasında beklerdi.
+			if _, err := store.NewOutbox(f.pool, nil).Enqueue(context.Background(), store.OutboxMessage{Kind: store.OutboxKindAlert,
+				Channel: "slack-1", Recipients: []string{"#ops"}, Subject: "s", AlertEvent: store.AlertEventOpened, AlertLevel: "warning"}); err != nil {
+				t.Fatal(err)
+			}
+			e.EvaluateMetrics(context.Background(), f.hosts[0], f.org, 97, 10, nil)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { deliver(ctx, e); close(done) }()
+			defer func() { cancel(); <-done }()
+			deadline := time.Now().Add(5 * time.Second)
+			for len(smtp.Messages()) == 0 || len(hook.Requests()) == 0 {
+				if time.Now().After(deadline) {
+					t.Fatalf("e-mails=%d webhook requests=%d while the webhook hangs, want 1 and 1", len(smtp.Messages()), len(hook.Requests()))
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
 	}
 }

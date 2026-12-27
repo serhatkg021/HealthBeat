@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -34,6 +35,9 @@ type OutboxMessage struct {
 	Recipients []string
 	Subject    string
 	Body       string
+	// Payload, iletinin alanlara ayrılmış hâlidir (JSON nesnesi); nil ise kanal yalnızca konu ve gövdeyi kullanır. Şifreli
+	// saklanmaz.
+	Payload json.RawMessage
 	// Seal, gövdenin şifreli saklanmasını ister (ör. şifre sıfırlama bağlantısı): veritabanında düz hâli bulunmaz ve
 	// satır bitince (gönderildi ya da vazgeçildi) şifreli hâli de silinir.
 	Seal    bool
@@ -55,6 +59,7 @@ type OutboxItem struct {
 	Recipients []string
 	Subject    string
 	Body       string
+	Payload    json.RawMessage // nil olabilir
 	AlertID    *uuid.UUID
 	RequestID  string
 	Attempts   int // bu deneme dahil
@@ -95,10 +100,10 @@ func (s *Outbox) Enqueue(ctx context.Context, m OutboxMessage) (uuid.UUID, error
 	}
 	_, err := s.db.Exec(ctx,
 		`INSERT INTO notification_outbox (id, kind, channel, recipients, subject, body, body_sealed, alert_id, alert_event,
-		                                  alert_level, request_id, expires_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		                                  alert_level, request_id, expires_at, payload)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb)`,
 		id, m.Kind, m.Channel, m.Recipients, m.Subject, body, sealed, m.AlertID, nullIfEmpty(m.AlertEvent),
-		nullIfEmpty(m.AlertLevel), nullIfEmpty(m.RequestID), m.ExpiresAt)
+		nullIfEmpty(m.AlertLevel), nullIfEmpty(m.RequestID), m.ExpiresAt, nullIfEmpty(string(m.Payload)))
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -108,24 +113,49 @@ func (s *Outbox) Enqueue(ctx context.Context, m OutboxMessage) (uuid.UUID, error
 // outboxAAD, şifreli gövdeyi satırına bağlar: başka bir satıra kopyalanan şifreli gövde çözülmez.
 func outboxAAD(id uuid.UUID) string { return "notification_outbox.body:" + id.String() }
 
-// Claim, kinds türündeki teslim zamanı gelmiş en çok limit satırı alır: deneme sayısını artırır ve next_attempt_at'i
+// Claim, kinds türündeki, kişiye giden kanallardaki (model.PersonalChannels) teslim zamanı gelmiş en çok limit satırı
+// alır; ortak hedeflerin satırlarını ClaimShared alır. Deneme sayısını artırır ve next_attempt_at'i
 // lease kadar ileri atar (kira), sonra hemen commit eder. Gönderim transaction dışında yapılır; süreç gönderim
 // ortasında düşerse satır kira bitince yeniden alınır (en az bir kez teslim). FOR UPDATE SKIP LOCKED sayesinde birden
 // çok işçi (ya da server kopyası) aynı satırı almaz. Süresi dolmuş satırlar alınmaz (bkz. Expire).
 func (s *Outbox) Claim(ctx context.Context, kinds []string, limit int, lease time.Duration) ([]OutboxItem, error) {
+	return s.claim(ctx, `SELECT id FROM notification_outbox
+		WHERE `+outboxDueSQL+` AND channel = ANY($3)
+		ORDER BY next_attempt_at
+		LIMIT $4
+		FOR UPDATE SKIP LOCKED`, kinds, lease, model.PersonalChannels, limit)
+}
+
+// ClaimShared, Claim'in ortak hedefler (ör. bir Slack kanalı) için olanıdır: her hedefin yalnızca en eski satırını alır,
+// böylece bir hedefin iletileri sırayla gider. skip'teki kanallar atlanır (bekletilen hedefler).
+func (s *Outbox) ClaimShared(ctx context.Context, kinds, skip []string, lease time.Duration) ([]OutboxItem, error) {
+	if skip == nil {
+		skip = []string{} // NULL bir dizi hiçbir satırı seçmezdi (channel <> ALL(NULL))
+	}
+	return s.claim(ctx, `SELECT first.id
+		FROM (SELECT DISTINCT channel FROM notification_outbox
+		      WHERE `+outboxDueSQL+` AND channel <> ALL($3) AND channel <> ALL($4)) due
+		CROSS JOIN LATERAL (
+		     SELECT id FROM notification_outbox
+		     WHERE `+outboxDueSQL+` AND channel = due.channel
+		     ORDER BY created_at, id
+		     LIMIT 1
+		     FOR UPDATE SKIP LOCKED) first`, kinds, lease, model.PersonalChannels, skip)
+}
+
+// outboxDueSQL, $1 türlerindeki teslim zamanı gelmiş satırların koşuludur.
+const outboxDueSQL = `sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()
+	AND kind = ANY($1) AND (expires_at IS NULL OR expires_at > now())`
+
+// claim, pick'in seçtiği satırları kiralar; pick'te $1 türler, $3 ve sonrası args'tır.
+func (s *Outbox) claim(ctx context.Context, pick string, kinds []string, lease time.Duration, args ...any) ([]OutboxItem, error) {
 	rows, err := s.db.Query(ctx,
 		`UPDATE notification_outbox o
-		 SET attempts = o.attempts + 1, next_attempt_at = now() + make_interval(secs => $3)
-		 WHERE o.id IN (
-		     SELECT id FROM notification_outbox
-		     WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()
-		       AND kind = ANY($1) AND (expires_at IS NULL OR expires_at > now())
-		     ORDER BY next_attempt_at
-		     LIMIT $2
-		     FOR UPDATE SKIP LOCKED)
+		 SET attempts = o.attempts + 1, next_attempt_at = now() + make_interval(secs => $2)
+		 WHERE o.id IN (`+pick+`)
 		 RETURNING o.id, o.kind, o.channel, o.recipients, o.subject, o.body, o.body_sealed, o.alert_id,
-		           COALESCE(o.request_id, ''), o.attempts`,
-		kinds, limit, lease.Seconds())
+		           COALESCE(o.request_id, ''), o.attempts, o.payload`,
+		append([]any{kinds, lease.Seconds()}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -135,10 +165,12 @@ func (s *Outbox) Claim(ctx context.Context, kinds []string, limit int, lease tim
 	for rows.Next() {
 		var it OutboxItem
 		var body, sealed *string
+		var payload []byte
 		if err := rows.Scan(&it.ID, &it.Kind, &it.Channel, &it.Recipients, &it.Subject, &body, &sealed, &it.AlertID,
-			&it.RequestID, &it.Attempts); err != nil {
+			&it.RequestID, &it.Attempts, &payload); err != nil {
 			return nil, err
 		}
+		it.Payload = payload
 		switch {
 		case sealed != nil && s.box == nil:
 			it.OpenErr = errNoSecretBox

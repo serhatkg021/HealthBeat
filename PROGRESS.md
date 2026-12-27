@@ -4,7 +4,10 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-27 — **Eşikler kapatılabiliyor** (server ve panel): organizasyonda ya da sunucuda
+**Son güncelleme:** 2026-12-27 — **Slack bildirimleri** (server ve panel): Slack kanalları hedef olarak ekleniyor ve
+bildirim kurallarında alıcı oluyor; kuyrukta ayrı işçiyle gidiyor. Migration `000012`. healthbeat-dev'de sahte alıcıyla (404,
+429, kapalı hedef) ve gerçek bir Slack kanalıyla denendi. Mattermost ve Rocket.Chat ile denenmedi.
+Önceki: 2026-12-27 — **Eşikler kapatılabiliyor** (server ve panel): organizasyonda ya da sunucuda
 kapatılan eşik üst kapsamdan devralınmıyor ve alert üretmiyor; konuya özel eşikler geçerli kalıyor. Alert kurallarında
 eşik ve durum kuralı satırlarına "Kapat" eklendi; satırların telefon görünümü düzeltildi. Migration `000011`.
 healthbeat-dev'de denendi.
@@ -181,7 +184,7 @@ DATABASE_URL='postgres://…' scripts/compat_e2e.sh
   saat senkronu) da geçmişsizdir; zaman serisi yalnızca CPU/bellek ayrıntısı, PSI, TCP, disk ve ağ G/Ç'sindedir.
 - Bekleyen güncellemeler yalnızca apt ailesinde (Debian/Ubuntu) sayılır; timesyncd ayrıntısı systemd 240+ ister; sıcaklık
   yalnızca fiziksel makinede gelir.
-- Bildirim kanalı yalnızca e-posta; SMS/Slack/Discord/Telegram için model hazır (kanal satırı + gönderici eklenir), uygulama yok.
+- Bildirim kanalları e-posta ve Slack; SMS, özel webhook ve öteki servisler henüz yok.
   İki faktörlü doğrulama alanları yalnızca saklanır.
 - Bakım bitince ertelenen bildirim en geç ~30 sn sonra gider (denetim aralığı). Bakım bütün alert türlerini kapsar; tür
   başına susturma yok. Bakımda açılıp çözülen alert'ler ve bakımda çözülen alert'in çözülmesi hiç bildirilmez.
@@ -204,5 +207,5 @@ DATABASE_URL='postgres://…' scripts/compat_e2e.sh
 
 1. Sistem Araçları şimdilik salt okunur; kuyrukta "yeniden dene / iptal", cache'te "önbelleği boşalt" ileride ele alınabilir.
    Log Analiz bir günü baştan sona tarar: çok büyük günlerde (yüzlerce MB) yavaşlar, 15 sn'de zaman aşımına uğrar.
-2. Ek bildirim kanalları: webhook (Slack, Discord, Teams, Google Chat, genel JSON) her hedef bir `notification_channels`
-   satırı olarak, kurallarda alıcısı kanalın kendisi; SMS. Ayrıca iki faktörlü doğrulama.
+2. Ek bildirim kanalları: genel JSON webhook, Teams, Google Chat, Discord (her hedef bir `notification_channels` satırı,
+   kurallarda alıcısı kanalın kendisi); SMS. Ayrıca iki faktörlü doğrulama.

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SETTINGS_SECTIONS, buildPatch, channelStatus, defaultText, fieldMessage, fromDisplay, notificationGap, toDisplay, type FieldDef } from './settingsForm.ts'
+import { SETTINGS_SECTIONS, buildPatch, channelStatus, defaultText, fieldMessage, fromDisplay, notificationGap, sharedStatus, toDisplay, type FieldDef } from './settingsForm.ts'
 import type { SettingsValues } from '../types/api.ts'
 
 const def = (field: string): FieldDef => {
@@ -73,20 +73,39 @@ test('channelStatus', () => {
   assert.deepEqual(channelStatus({ enabled: true, ready: false, secret_unreadable: true }), { label: 'Şifre yeniden girilmeli', tone: 'warning' })
 })
 
-test('notificationGap: warns without an open e-mail channel or a system rule that sends e-mail, and says where to fix it', () => {
-  const on = [{ channel: 'email' as const, enabled: true, secret_unreadable: false }]
-  const rule = { channel: 'email' as const, recipient_target: 'noc@x.test' }
-  const gap = (...args: Parameters<typeof notificationGap>) => notificationGap(...args)
-  assert.deepEqual(gap([{ channel: 'email', enabled: false, secret_unreadable: false }], [rule])?.fix, 'channel')
-  assert.match(gap([{ channel: 'email', enabled: false, secret_unreadable: false }], [rule])?.text ?? '', /kanalı kapalı/)
-  assert.match(gap([{ channel: 'email', enabled: true, secret_unreadable: true }], [rule])?.text ?? '', /şifresi çözülemiyor/)
-  // Kapalı kanalda çözülemeyen şifre ayrıca uyarılmaz: zaten kimseye gitmiyor.
-  assert.match(gap([{ channel: 'email', enabled: false, secret_unreadable: true }], [rule])?.text ?? '', /kanalı kapalı/)
-  assert.deepEqual(gap(on, [])?.fix, 'system-rules')
-  assert.match(gap(on, [])?.text ?? '', /sistem kuralı yok/)
-  // SMS kuralı ya da adresi olmayan alıcı e-posta göndermez.
-  assert.match(gap(on, [{ channel: 'sms', recipient_target: '+905550000001' }, { channel: 'email', recipient_target: '' }])?.text ?? '', /sistem kuralı yok/)
-  assert.equal(gap(on, [rule]), null)
+test('sharedStatus counts the open targets', () => {
+  const t = (enabled: boolean, secret_unreadable = false) => ({ enabled, secret_unreadable })
+  assert.deepEqual(sharedStatus([]), { label: 'Hedef yok', tone: 'warning' })
+  assert.deepEqual(sharedStatus([t(true), t(false), t(true)]), { label: '2 hedef açık', tone: 'good' })
+  assert.deepEqual(sharedStatus([t(false)]), { label: 'Kapalı', tone: 'neutral' })
+  assert.deepEqual(sharedStatus([t(true), t(true, true)]), { label: 'Adres yeniden girilmeli', tone: 'warning' })
+})
+
+test('notificationGap: warns without an open channel or a system rule on one, and says where to fix it', () => {
+  const email = (enabled = true, secret_unreadable = false) => ({ channel: 'email', name: 'E-posta', enabled, secret_unreadable })
+  const slack = (enabled = true, secret_unreadable = false) => ({ channel: 'slack-a1', name: '#ops', enabled, secret_unreadable })
+  const mailRule = { channel: 'email', recipient_target: 'noc@x.test' }
+  const slackRule = { channel: 'slack-a1' }
+
+  assert.equal(notificationGap([email()], [mailRule]), null)
+  // Slack da sayılır: e-posta kapalı olsa bile açık bir hedefe giden sistem kuralı yeter.
+  assert.equal(notificationGap([email(false), slack()], [slackRule]), null)
+  assert.equal(notificationGap([email(), slack(false)], [mailRule, slackRule]), null)
+
+  for (const channels of [[], [email(false)], [email(false, true)], [email(false), slack(false)]]) {
+    const gap = notificationGap(channels, [mailRule, slackRule])
+    assert.equal(gap?.fix, 'channel')
+    assert.match(gap?.text ?? '', /Açık bir bildirim kanalı yok/)
+  }
+  // Açık ama şifresi çözülemeyen kanal gönderemez: öteki kanal çalışsa da söylenir.
+  assert.match(notificationGap([email(true, true), slack()], [slackRule])?.text ?? '', /şifresi çözülemiyor/)
+  assert.match(notificationGap([email(), slack(true, true)], [mailRule])?.text ?? '', /#ops hedefinin kayıtlı webhook adresi çözülemiyor/)
+
+  for (const rules of [[], [slackRule], [{ channel: 'sms', recipient_target: '+905550000001' }, { channel: 'email', recipient_target: '' }]]) {
+    const gap = notificationGap([email(), slack(false)], rules)
+    assert.equal(gap?.fix, 'system-rules')
+    assert.match(gap?.text ?? '', /sistem kuralı yok/)
+  }
 })
 
 test('server range errors are shown in the unit of the form field', () => {

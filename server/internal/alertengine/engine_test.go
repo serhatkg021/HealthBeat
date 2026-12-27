@@ -54,7 +54,7 @@ func newEnvWithPanel(t *testing.T, panelBaseURL string) *env {
 
 	return &env{
 		ctx: context.Background(), pool: pool, smtp: smtp, org: org, host: host, admin: admin,
-		engine: alertengine.New(pool, mailer, panelBaseURL),
+		engine: alertengine.New(pool, notify.Static{notify.EmailChannel{Mailer: mailer}}, panelBaseURL),
 		alerts: store.NewAlerts(pool),
 	}
 }

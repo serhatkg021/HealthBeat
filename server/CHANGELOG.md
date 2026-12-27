@@ -23,6 +23,13 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   `{"off": true}` alıyor. Panel: Alert kurallarında eşik ve durum kuralı satırlarına "Kapat" düğmesi eklendi; "Devral" geri
   döndürür. Migration `000011` (eklemeli); geri dönüş `000011_threshold_off.down.sql` ya da yedekle: `.down.sql`
   kapatılmış eşikleri siler, o kapsamlar yeniden devralır.
+- Slack bildirimleri: alert'ler Slack kanallarına gönderilebiliyor. Her kanal, incoming webhook adresiyle bir hedef
+  olarak eklenir ve bildirim kurallarında alıcı olarak seçilir; bu kuralları yalnızca süper admin yazar. İletinin
+  başlığında seviyenin ikonu, organizasyon, sunucu ve olay görünür. Webhook adresi şifreli saklanır. Server'ın
+  `hooks.slack.com` adresine 443 üzerinden erişebilmesi gerekir. API: `POST` ve `DELETE /api/v1/notification-channels`.
+  Panel: Bildirim → Kanallar'da Slack kartı; hedefin adı kurallarda, önizlemede, alert geçmişinde ve kuyrukta görünür.
+  Migration `000012` (eklemeli); geri dönüş `000012_shared_channels.down.sql` ya da yedekle: `.down.sql` Slack
+  hedeflerini ve kurallarını siler.
 
 ### Değişti
 - `docker-compose.yml`: server ve panel container'ları ek Linux yetkileri olmadan çalışır, server'ın dosya sistemi salt
@@ -39,6 +46,8 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   çalışmaya devam eder. **Güncellemeden önce:** `.env`'de `API_PROXY_URL=https://server:8443` varsa sil; API'yi 8443'ten
   kullanan betikler panel adresini kullanmalı. Ayrı alan adı kurulumunda (`API_BASE_URL`) davranış aynı.
 - Sunucu adı en çok 200 karakter, rapor aralığı en çok 86400 saniye (1 gün) olabilir.
+- Panel: "alert bildirimleri kimseye gitmiyor" uyarısı yalnızca e-postaya değil, açık olan bütün kanallara bakıyor.
+- Panel: bildirim kurallarında kapalı kanalın etiketi kısaldı; dar ekranda seviye seçimi kırpılmıyor.
 - IPv6'da IP başına sınırlar /64 ağı başına sayılır. Denetim kaydı tam adresi yazmaya devam eder.
 
 ### Düzeltildi

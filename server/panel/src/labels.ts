@@ -90,6 +90,11 @@ const CHANNEL: Record<string, string> = {
 
 const label = (table: Record<string, string>, value: string): string => table[value] ?? value
 
+// channelKind, kanalın türüdür: ortak hedeflerin anahtarı "tür-rastgele" biçimindedir ("slack-1a2b3c" → "slack").
+export const channelKind = (channel: string): string => channel.split('-')[0]
+// isSharedChannel, kanalın kişiye değil ortak bir hedefe (ör. bir Slack kanalına) gittiğidir.
+export const isSharedChannel = (channel: string): boolean => !['email', 'sms'].includes(channelKind(channel))
+
 export const roleLabel = (role: string): string => label(ROLE, role)
 export const hostStatusLabel = (status: string): string => label(HOST_STATUS, status)
 // Alert seviyesinin rozet rengi: info yalnızca bilgi (nötr), warning sarı, critical kırmızı.
@@ -107,4 +112,4 @@ export const notificationStatusLabel = (status: string): string => label(NOTIFIC
 export const notificationStatusTone = (status: string): 'good' | 'warning' | 'critical' | 'neutral' =>
   status === 'sent' ? 'good' : status === 'pending' ? 'warning' : status === 'failed' ? 'critical' : 'neutral'
 export const alertEventLabel = (event: string): string => label(ALERT_EVENT, event)
-export const channelLabel = (channel: string): string => label(CHANNEL, channel)
+export const channelLabel = (channel: string): string => label(CHANNEL, channelKind(channel))

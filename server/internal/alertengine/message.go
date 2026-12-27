@@ -68,10 +68,50 @@ func buildMessage(alert model.Alert, mc messageContext, panelBaseURL string, loc
 		fmt.Fprintf(&body, "\nNot: Bu alert sunucu bakımdayken açıldı; bildirimi bakım bitince gönderildi.\n")
 	}
 	if panelBaseURL != "" {
-		fmt.Fprintf(&body, "\nPanel: %s/hosts/%s?sekme=alertler\n", panelBaseURL, alert.HostID)
+		fmt.Fprintf(&body, "\nPanel: %s\n", alertPanelURL(panelBaseURL, alert))
 	}
 
-	return notify.Message{Subject: subject, Body: body.String()}
+	return notify.Message{Subject: subject, Body: body.String(), Card: buildCard(alert, mc, levelWord, headline, panelBaseURL, loc)}
+}
+
+// buildCard, iletinin sohbet kanallarına (ör. Slack) giden kısa hâlidir: gövdedeki tekrarlar (tür, kimlik) yoktur.
+// Organizasyon, sunucu ve IP e-posta konusundaki sırayla başlıktadır: telefon bildiriminde çoğu zaman yalnızca başlık görünür.
+func buildCard(alert model.Alert, mc messageContext, status, headline, panelBaseURL string, loc *time.Location) *notify.Card {
+	where := mc.HostTitle
+	if mc.OrgName != "" {
+		where = mc.OrgName + " / " + where
+	}
+	if mc.HostIP != "" {
+		where += " (" + mc.HostIP + ")"
+	}
+	card := &notify.Card{Status: status, Title: where + " · " + headline, Level: alert.Level, Resolved: alert.Status == model.AlertStatusResolved}
+	add := func(label, value string) {
+		if value != "" {
+			card.Fields = append(card.Fields, notify.CardField{Label: label, Value: value})
+		}
+	}
+	if alert.Subject != "" {
+		add(alertSubjectLabel(alert.AlertType, alert.Subject))
+	}
+	if alert.Value != nil && alert.Threshold != nil {
+		add("Değer", formatAlertReading(alert.AlertType, *alert.Value, *alert.Threshold))
+	}
+	add("Oluşturulma", formatCardTime(alert.CreatedAt, loc))
+	if card.Resolved && alert.ResolvedAt != nil {
+		add("Çözülme", formatCardTime(*alert.ResolvedAt, loc))
+		add("Çözüm süresi", formatResolutionDuration(alert.ResolvedAt.Sub(alert.CreatedAt)))
+	}
+	if mc.Deferred {
+		card.Note = "Bu alert sunucu bakımdayken açıldı; bildirimi bakım bitince gönderildi."
+	}
+	if panelBaseURL != "" {
+		card.URL = alertPanelURL(panelBaseURL, alert)
+	}
+	return card
+}
+
+func alertPanelURL(base string, alert model.Alert) string {
+	return fmt.Sprintf("%s/hosts/%s?sekme=alertler", base, alert.HostID)
 }
 
 // formatAlertReading bir alert'in ölçümünü ve eşiğini birimiyle (yüzde, sayı, ms ya da °C) tek
@@ -123,6 +163,15 @@ func formatAlertTime(t time.Time, loc *time.Location) string {
 		loc = time.UTC
 	}
 	return t.In(loc).Format("02.01.2006 15:04:05") + " (" + tz.Label(t, loc) + ")"
+}
+
+// formatCardTime, sohbet iletisindeki zamanı dilimin adı olmadan yazar ("10.10.2026 21:11:08 (UTC+3)"): uzun hâli
+// Slack'in dar sütununda iki satıra bölünür.
+func formatCardTime(t time.Time, loc *time.Location) string {
+	if loc == nil {
+		loc = time.UTC
+	}
+	return t.In(loc).Format("02.01.2006 15:04:05") + " (" + tz.Offset(t, loc) + ")"
 }
 
 // formatResolutionDuration, bir alert'in ne kadar açık kaldığını insan-okur biçimde yazar; baştaki

@@ -15,7 +15,7 @@ import (
 func TestServerDowntimeIsNotBlamedOnHosts(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	engine := alertengine.New(pool, notify.New(notify.Config{}), "")
+	engine := alertengine.New(pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{})}}, "")
 	t.Cleanup(engine.Flush)
 	host := testdb.PushHost(t, pool, testdb.Org(t, pool, "o"), "h", "") // interval 10 sn: 30 sn sonra çevrimdışı
 	if _, err := pool.Exec(ctx, `UPDATE host_status SET status = 'online', last_seen = now() - interval '5 minutes' WHERE host_id = $1`, host); err != nil {

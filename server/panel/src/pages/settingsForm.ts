@@ -2,6 +2,7 @@
 // ile formdaki gösterim arasındaki dönüşüm (süreler dakika/saat olarak gösterilir), yalnızca değişen alanlardan
 // değişiklik üretme ve bildirimlerin kimseye gitmediği durumu tanıma.
 
+import { isSharedChannel } from '../labels.ts'
 import type { ChannelInfo, NotificationRoute, SettingsField, SettingsValues } from '../types/api.ts'
 
 export interface FieldDef {
@@ -182,25 +183,37 @@ export function channelStatus(ch: Pick<ChannelInfo, 'enabled' | 'ready' | 'secre
   return { label: 'Açık', tone: 'good' }
 }
 
+// sharedStatus, ortak hedeflerin (ör. Slack) kartının durum rozetidir: kaç hedefin açık olduğu.
+export function sharedStatus(targets: Pick<ChannelInfo, 'enabled' | 'secret_unreadable'>[]): { label: string; tone: 'good' | 'warning' | 'neutral' } {
+  if (targets.length === 0) return { label: 'Hedef yok', tone: 'warning' }
+  if (targets.some((t) => t.enabled && t.secret_unreadable)) return { label: 'Adres yeniden girilmeli', tone: 'warning' }
+  const open = targets.filter((t) => t.enabled).length
+  return open > 0 ? { label: `${open} hedef açık`, tone: 'good' } : { label: 'Kapalı', tone: 'neutral' }
+}
+
 // NotificationGap, alert bildirimlerinin gitmediği durumdur: metni ve nerede giderileceği (kanal mı, sistem kuralı mı).
 export interface NotificationGap {
   text: string
   fix: 'channel' | 'system-rules'
 }
 
-// notificationGap, alt çubuktaki uyarı şeridinin bildirim boşluğudur; sorun yoksa null. Şimdilik tek kanal e-postadır:
-// kanal kapalıysa ya da şifresi çözülemiyorsa kimse bilgilendirilmez; e-posta alan bir sistem kuralı yoksa kendine kural
-// yazılmamış sunucuların alert'leri kimseye gitmez.
+// notificationGap, alt çubuktaki uyarı şeridinin bildirim boşluğudur; sorun yoksa null. Açık olduğu
+// hâlde şifresi (ya da webhook adresi) çözülemeyen kanal gönderemez; gönderebilen hiçbir kanal (e-posta ya da ortak hedef)
+// yoksa kimse bilgilendirilmez; gönderebilen bir kanala giden sistem kuralı yoksa kendine kural yazılmamış sunucuların
+// alert'leri kimseye gitmez.
 export function notificationGap(
-  channels: Pick<ChannelInfo, 'channel' | 'enabled' | 'secret_unreadable'>[],
+  channels: Pick<ChannelInfo, 'channel' | 'name' | 'enabled' | 'secret_unreadable'>[],
   systemRules: Pick<NotificationRoute, 'channel' | 'recipient_target'>[],
 ): NotificationGap | null {
-  const email = channels.find((c) => c.channel === 'email')
-  if (!email?.enabled) return { text: 'E-posta kanalı kapalı: alert bildirimleri kimseye gitmiyor.', fix: 'channel' }
-  if (email.secret_unreadable)
+  const unreadable = channels.find((c) => c.enabled && c.secret_unreadable)
+  if (unreadable?.channel === 'email')
     return { text: 'E-posta kanalının kayıtlı şifresi çözülemiyor: e-posta gönderilemiyor. Bildirim → Kanallar’dan şifreyi yeniden girin.', fix: 'channel' }
-  if (!systemRules.some((r) => r.channel === 'email' && r.recipient_target))
-    return { text: 'E-posta alan bir sistem kuralı yok: kendine kural yazılmamış sunucuların alert’leri kimseye gitmiyor.', fix: 'system-rules' }
+  if (unreadable)
+    return { text: `${unreadable.name} hedefinin kayıtlı webhook adresi çözülemiyor: ileti gönderilemiyor. Bildirim → Kanallar’dan adresi yeniden girin.`, fix: 'channel' }
+  const working = new Set(channels.filter((c) => c.enabled).map((c) => c.channel))
+  if (working.size === 0) return { text: 'Açık bir bildirim kanalı yok: alert bildirimleri kimseye gitmiyor.', fix: 'channel' }
+  if (!systemRules.some((r) => working.has(r.channel) && (isSharedChannel(r.channel) || r.recipient_target)))
+    return { text: 'Açık bir kanala giden sistem kuralı yok: kendine kural yazılmamış sunucuların alert’leri kimseye gitmiyor.', fix: 'system-rules' }
   return null
 }
 

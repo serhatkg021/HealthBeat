@@ -1,8 +1,9 @@
 // Bildirim kuralları için saf mantık (React yok; Node'un çalıştırıcısıyla birim test edilir).
 
+import { channelKind, isSharedChannel } from '../labels.ts'
 import type { AlertLevel, ChannelOption, NotificationChannel, NotificationRoute, RecipientCandidate } from '../types/api.ts'
 
-const CHANNEL_LABELS: Record<NotificationChannel, string> = {
+const CHANNEL_LABELS: Record<string, string> = {
   email: 'E-posta',
   sms: 'SMS',
   slack: 'Slack',
@@ -10,7 +11,7 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
   telegram: 'Telegram',
 }
 
-export const channelLabel = (c: string): string => CHANNEL_LABELS[c as NotificationChannel] ?? c
+export const channelLabel = (c: string): string => CHANNEL_LABELS[channelKind(c)] ?? channelKind(c)
 
 export interface ChannelChoice {
   id: NotificationChannel
@@ -19,8 +20,8 @@ export interface ChannelChoice {
   unavailable?: string
 }
 
-// channelChoices, kural eklerken gösterilecek kanallardır: yalnızca server'ın gönderebildiği ve kişiye giden kanallar
-// (kuralın alıcısı bir kişidir). Kapalı ya da ayarı eksik olan listede kalır ama seçilemez; neden yanında yazar.
+// channelChoices, alıcısı bir kişi olan kuralda seçilebilecek kanallardır: server'ın gönderebildiği ve kişiye giden
+// kanallar. Kapalı ya da ayarı eksik olan listede kalır ama seçilemez; neden yanında yazar.
 export function channelChoices(options: ChannelOption[]): ChannelChoice[] {
   return options
     .filter((o) => o.implemented && o.personal)
@@ -30,6 +31,25 @@ export function channelChoices(options: ChannelOption[]): ChannelChoice[] {
       unavailable: !o.ready ? 'ayar gerekli' : !o.enabled ? 'kapalı' : undefined,
     }))
 }
+
+// targetChoices, kurala alıcı olarak seçilebilecek ortak hedeflerdir (ör. Slack kanalları). Bu kapsamda zaten kuralı olan,
+// kapalı ya da adresi çözülemeyen hedef listede kalır ama seçilemez; neden yanında yazar.
+export function targetChoices(options: ChannelOption[], routes: Pick<NotificationRoute, 'channel'>[]): ChannelChoice[] {
+  const taken = new Set(routes.map((r) => r.channel))
+  return options
+    .filter((o) => o.implemented && !o.personal)
+    .map((o) => ({
+      id: o.channel,
+      label: `${o.name} (${channelLabel(o.channel)})`,
+      unavailable: taken.has(o.channel) ? 'zaten ekli' : !o.ready ? 'ayar gerekli' : !o.enabled ? 'kapalı' : undefined,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'tr'))
+}
+
+// canManageRoute, kuralın değiştirilip silinebileceğini söyler: ortak hedefe giden kuralı her kapsamda yalnızca sistem
+// ayarlarını yönetebilen (settings.manage) yazar.
+export const canManageRoute = (r: Pick<NotificationRoute, 'channel'>, canEdit: boolean, canManageShared: boolean): boolean =>
+  canEdit && (canManageShared || !isSharedChannel(r.channel))
 
 export const LEVEL_CHOICES: AlertLevel[] = ['info', 'warning', 'critical']
 
@@ -65,9 +85,9 @@ export function candidatesForNewRoute(candidates: RecipientCandidate[], routes: 
 export function describeCoverage(scope: 'system' | 'organization' | 'host', systemVisible: boolean): string {
   if (scope === 'system') {
     return 'Bu kurallar bütün sunucuların alert’leri için geçerlidir ve organizasyon ve sunucu kurallarıyla birlikte uygulanır. ' +
-      'Alıcı olarak yalnızca süper adminler ve sistem kişileri seçilebilir: bildirim sunucu adı, IP ve organizasyon içerir.'
+      'Alıcı bir süper admin, bir sistem kişisi ya da ortak bir Slack kanalı olabilir: bildirim sunucu adı, IP ve organizasyon içerir.'
   }
-  const base = `Alert bildirimleri sistem kurallarındaki alıcılara da gider${systemVisible ? ' (Bildirim kuralları → Sistem)' : ''}; buradaki kurallar onlara eklenir.`
+  const base = `Alert bildirimleri sistem kurallarındaki alıcılara da gider${systemVisible ? ' (Bildirim kuralları → Sistem)' : ''}; buradaki kurallar onlara eklenir. Ortak bir kanala (Slack) giden kuralı yalnızca süper admin yazar.`
   if (scope === 'host') {
     return `${base} Bu sunucunun alert’lerinde sunucu kuralları, organizasyonunun ve üst organizasyonlarının kurallarıyla birlikte uygulanır.`
   }

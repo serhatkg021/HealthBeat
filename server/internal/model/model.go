@@ -725,6 +725,13 @@ const (
 	ChannelTelegram = "telegram"
 )
 
+// PersonalChannels, kişiye (adrese) giden kanallardır; öteki bütün kanallar ortak bir hedefe gider (bkz. migration
+// 000012, notification_routes_recipient_chk).
+var PersonalChannels = []string{ChannelEmail, ChannelSMS}
+
+// PersonalChannel, kanalın kişiye mi (true) yoksa ortak bir hedefe mi gittiğidir.
+func PersonalChannel(channel string) bool { return slices.Contains(PersonalChannels, channel) }
+
 // ValidAlertLevel, alert seviyeleri ve bildirim kuralının en düşük seviyesi için.
 func ValidAlertLevel(l string) bool {
 	return l == AlertLevelInfo || l == AlertLevelWarning || l == AlertLevelCritical
@@ -745,7 +752,8 @@ func LevelRank(l string) int {
 
 // NotificationRoute, bir alert'in kime, hangi kanaldan ve en az hangi seviyeden gideceğini söyler. Kapsam sistem
 // (OrganizationID ve HostID boş: bütün sunucular), bir organizasyon (altındaki dal için de geçerli) ya da tek bir
-// sunucudur; alıcı bir panel kullanıcısı ya da bir kişidir (sistem kişisi ya da organizasyonun iletişim kişisi). Bir
+// sunucudur; alıcı bir panel kullanıcısı ya da bir kişidir (sistem kişisi ya da organizasyonun iletişim kişisi); ortak
+// hedefe (ör. Slack kanalı) giden kuralda ikisi de boştur, alıcı kanalın kendisidir. Bir
 // alert'in alıcıları ona uyan bütün kuralların toplamıdır.
 type NotificationRoute struct {
 	ID             uuid.UUID  `json:"id"`
@@ -757,6 +765,7 @@ type NotificationRoute struct {
 	MinLevel       string     `json:"min_level"`
 	CreatedAt      time.Time  `json:"created_at"`
 	// RecipientName ve RecipientTarget yalnızca listelerde doludur (gösterim için): alıcının adı ve kanalın adresi.
+	// Ortak hedefte ad, hedefin adıdır; adres boştur.
 	RecipientName   string `json:"recipient_name,omitempty"`
 	RecipientTarget string `json:"recipient_target,omitempty"`
 	// ChannelEnabled, kuralın kanalının açık olup olmadığıdır; kapalıysa kural çalışmaz (panel uyarı gösterir).

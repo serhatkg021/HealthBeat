@@ -49,7 +49,7 @@ func TestEvaluateReportReadsOncePerReport(t *testing.T) {
 	if err := store.NewThresholds(pool).SetHostOverrides(ctx, host, model.ThresholdOverrides{model.MetricTypeRAM: {Off: true}}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	engine := alertengine.New(pool, notify.New(notify.Config{}), "")
+	engine := alertengine.New(pool, notify.Static{notify.EmailChannel{Mailer: notify.New(notify.Config{})}}, "")
 
 	for _, n := range []int{2, 20} {
 		report := alertengine.Report{CPUPct: 85, RAMPct: 10} // cpu uyarıda: aktif bir alert de okunur
