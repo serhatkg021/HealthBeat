@@ -4,7 +4,9 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-28 — **Eski ortam değişkenleri temizlendi** (server, compose): 2.0.0'da panele taşınan 19
+**Son güncelleme:** 2026-12-28 — Agent **1.1.2** sürümü hazırlandı (`agent/CHANGELOG.md`): Go 1.27.5 (dört standart
+kütüphane güvenlik açığı). Birleşince `main`'den `agent/v1.1.2` etiketi atılacak.
+Önceki: 2026-12-28 — **Eski ortam değişkenleri temizlendi** (server, compose): 2.0.0'da panele taşınan 19
 değişken `docker-compose.yml`'den, dolu kalanlar için yazılan açılış uyarısı server'dan kaldırıldı. Migration yok.
 Önceki: 2026-12-27 — **Slack bildirimleri** (server ve panel): Slack kanalları hedef olarak ekleniyor ve
 bildirim kurallarında alıcı oluyor; kuyrukta ayrı işçiyle gidiyor. Migration `000012`. healthbeat-dev'de sahte alıcıyla (404,
@@ -138,7 +140,7 @@ kartlarının yerini gerçek veri aldı. Migration `000007`. Bunlar "Yayınlanma
 
 ## Durum
 
-Sürümler: **server + panel 2.3.0**, **agent 1.1.1** (ayrı hatlar; ikisi de ingest **protokol 4**'ü konuşur). Protokol 4 eski agent'lar ve server 2.0.0 ile uyumlu (`docs/COMPATIBILITY.md` §4). Monitoring, alert, bildirim kuralları, organizasyon ağacı, panel: tamam.
+Sürümler: **server + panel 2.3.0**, **agent 1.1.2** (ayrı hatlar; ikisi de ingest **protokol 4**'ü konuşur). Protokol 4 eski agent'lar ve server 2.0.0 ile uyumlu (`docs/COMPATIBILITY.md` §4). Monitoring, alert, bildirim kuralları, organizasyon ağacı, panel: tamam.
 Geliştirme sürecinden gelen tarih temizlendi: tek baseline migration, `client` → `agent`/`host` adlandırması, panel `server/panel/` altında.
 
 ## Ortam ve nasıl çalıştırılır
