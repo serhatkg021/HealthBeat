@@ -45,6 +45,8 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
   konan erişim kısıtı onları da kapsıyor. Agent'larda değişiklik gerekmez. Yeni compose dosyasıyla gelir; eskisi
   çalışmaya devam eder. **Güncellemeden önce:** `.env`'de `API_PROXY_URL=https://server:8443` varsa sil; API'yi 8443'ten
   kullanan betikler panel adresini kullanmalı. Ayrı alan adı kurulumunda (`API_BASE_URL`) davranış aynı.
+- 2.0.0'da panele taşınan 19 ortam değişkeni `docker-compose.yml`'den kaldırıldı; `.env`'de dolu kalanlar için açılışta
+  artık uyarı yazılmıyor. **Güncellemeden önce:** `.env`'de kalan eski adları sil (liste: `docs/DEPLOYMENT.md` §2).
 - Sunucu adı en çok 200 karakter, rapor aralığı en çok 86400 saniye (1 gün) olabilir.
 - Panel: "alert bildirimleri kimseye gitmiyor" uyarısı yalnızca e-postaya değil, açık olan bütün kanallara bakıyor.
 - Panel: bildirim kurallarında kapalı kanalın etiketi kısaldı; dar ekranda seviye seçimi kırpılmıyor.

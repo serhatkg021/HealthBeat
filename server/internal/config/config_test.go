@@ -224,29 +224,6 @@ func TestLoadLogSettings(t *testing.T) {
 	}
 }
 
-// Panele taşınan değişkenler artık okunmaz (geçersiz değerleri de açılışı durdurmaz); dolu olanlar uyarı için bildirilir,
-// boş olanlar (compose onları boş geçirir) sessizdir.
-func TestLoadReportsObsoleteVars(t *testing.T) {
-	setRequired(t)
-	for _, key := range ObsoleteVars {
-		t.Setenv(key, "")
-	}
-	if cfg, err := Load(); err != nil || len(cfg.Obsolete) != 0 {
-		t.Fatalf("empty obsolete vars: %v err=%v, want none reported", cfg.Obsolete, err)
-	}
-	t.Setenv("LOG_LEVEL", "verbose") // eskiden açılışı durdururdu; artık yalnızca uyarı
-	t.Setenv("METRICS_RETENTION_DAYS", "-5")
-	t.Setenv("PANEL_BASE_URL", "  ")
-	t.Setenv("SMTP_HOST", "smtp.example.com") // SMTP artık mail kanalının ayarıdır
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("an obsolete var stopped the start: %v", err)
-	}
-	if strings.Join(cfg.Obsolete, ",") != "METRICS_RETENTION_DAYS,LOG_LEVEL,SMTP_HOST" {
-		t.Fatalf("obsolete = %v, want METRICS_RETENTION_DAYS,LOG_LEVEL,SMTP_HOST", cfg.Obsolete)
-	}
-}
-
 func TestLoadPanelListener(t *testing.T) {
 	setRequired(t)
 	cfg, err := Load()

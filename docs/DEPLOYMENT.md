@@ -49,8 +49,7 @@ flowchart LR
 
 2.0.0'dan önce ortamda olan `SMTP_*`, `PANEL_BASE_URL`, `LATEST_AGENT_VERSION`, `MIN_SUPPORTED_AGENT_VERSION`,
 `*_RETENTION_DAYS`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `RATE_LIMIT_*`, `LOG_LEVEL`, `LOG_ERROR_BODY_BYTES` ve
-`LOG_FILE_MAX_*` artık **okunmaz** (bkz. 2.1). Ortamda dolu kalırlarsa server açılışta her biri için
-`level=WARN msg="<AD> is no longer read; manage it from the panel (Settings)"` yazar ve onları yok sayar.
+`LOG_FILE_MAX_*` artık **okunmaz** (bkz. 2.1); `.env`'de kaldılarsa sil.
 
 ### 2.1 Panelden yönetilen ayarlar
 
@@ -499,7 +498,7 @@ olmadığından CORS'tan etkilenmez.
       onlara kural yazıldı (alt çubuktaki uyarı şeridi kalmadı) ve bir test alert'iyle e-postanın gittiği görüldü
 - [ ] Ayarlar → Saat dilimi seçildi (bakım pencereleri ve e-postalardaki saatler için; alt çubuktaki server saati doğru)
 - [ ] Ayarlar → Panel adresi girildi; "Şifremi unuttum" bir hesapla uçtan uca denendi
-- [ ] `.env`'de 2.0.0'da taşınan eski değişken kalmadı (açılış logunda `is no longer read` uyarısı yok)
+- [ ] `.env`'de 2.0.0'da taşınan eski değişken kalmadı (liste: bölüm 2)
 - [ ] Agent'lar `insecure_skip_verify: false` ile bağlanıyor (özel CA kullanıyorsan `ca_cert_file` ile)
 - [ ] Metrikler için yeterli disk ayrıldı (bölüm 2, "Kapasite ve disk")
 - [ ] Pull agent kullanılıyorsa `PULL_CA_CERT_FILE` kararı verildi (agent sertifikalarında IP SAN'ı unutma)

@@ -117,27 +117,6 @@ services:
       LOG_FILE: ${LOG_FILE-/var/log/healthbeat/server.log}
       # Panelden yüklenen agent paketlerinin dizini (`agent-packages` volume'ü). Kapatmak için .env'de AGENT_PACKAGES_DIR= (boş).
       AGENT_PACKAGES_DIR: ${AGENT_PACKAGES_DIR-/var/lib/healthbeat/agent-packages}
-      # 2.0.0'da panele taşınan ayarlar (Ayarlar sayfası; bkz. docs/DEPLOYMENT.md §2.1). Server bunları OKUMAZ: yalnızca
-      # .env'de hâlâ dolu olanları açılışta uyarıyla bildirsin diye geçirilir. Bir sonraki major sürümde kaldırılacak.
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-}
-      PANEL_BASE_URL: ${PANEL_BASE_URL:-}
-      LATEST_AGENT_VERSION: ${LATEST_AGENT_VERSION:-}
-      MIN_SUPPORTED_AGENT_VERSION: ${MIN_SUPPORTED_AGENT_VERSION:-}
-      METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-}
-      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-}
-      RESOLVED_ALERT_RETENTION_DAYS: ${RESOLVED_ALERT_RETENTION_DAYS:-}
-      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-}
-      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-}
-      RATE_LIMIT_AUTH_FAILURES_PER_MINUTE: ${RATE_LIMIT_AUTH_FAILURES_PER_MINUTE:-}
-      RATE_LIMIT_INGEST_PER_MINUTE: ${RATE_LIMIT_INGEST_PER_MINUTE:-}
-      LOG_LEVEL: ${LOG_LEVEL:-}
-      LOG_ERROR_BODY_BYTES: ${LOG_ERROR_BODY_BYTES:-}
-      LOG_FILE_MAX_AGE_DAYS: ${LOG_FILE_MAX_AGE_DAYS:-}
-      LOG_FILE_MAX_TOTAL_MB: ${LOG_FILE_MAX_TOTAL_MB:-}
     volumes:
       # Server bu dizinden yalnızca OKUR (sertifika + CA); değişiklikler yeniden başlatmadan algılanır.
       - ${HB_VOLUMES_DIR:+${HB_VOLUMES_DIR}/}certs:/certs:ro
@@ -189,8 +168,8 @@ services:
       retries: 5
 
   # Yalnızca geliştirme/deneme için yakalayıcı SMTP: `docker compose --profile mail up -d`. Gönderilen e-postalar
-  # gerçekten iletilmez; http://localhost:8025 adresindeki gelen kutusunda görünür. Kullanmak için panelde Ayarlar →
-  # Bildirim kanalları: sunucu mailpit, port 1025, gönderen healthbeat@localhost; Ayarlar → Sistem Ayarları → Panel adresi: https://localhost.
+  # gerçekten iletilmez; http://localhost:8025 adresindeki gelen kutusunda görünür. Kullanmak için panelde Bildirim →
+  # Kanallar → E-posta: sunucu mailpit, port 1025, gönderen healthbeat@localhost; Ayarlar → Sistem Ayarları → Panel adresi: https://localhost.
   mailpit:
     image: axllent/mailpit:v1.21.8
     profiles: ["mail"]
