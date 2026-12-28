@@ -10,6 +10,29 @@ Davranışı değiştirmeyen iç düzenlemeler, bölümün sonundaki "İç deği
 
 ## [Yayınlanmamış]
 
+## [2.4.0] - 2026-12-28
+
+Slack bildirimleri, kapatılabilen eşikler ve güvenlik sıkılaştırması sürümü. Migration `000011` ve `000012` (eklemeli).
+Agent'lar (1.0.0, 1.1.x) olduğu gibi çalışır.
+
+### Öne çıkanlar
+- Slack: alert'ler Slack kanallarına gönderilebiliyor; kanallar bildirim kurallarında alıcı olarak seçiliyor.
+- Eşikler ve durum kuralları organizasyonda ya da sunucuda kapatılabiliyor.
+- API portu (8443) yalnızca agent'lara hizmet ediyor; panel API'lerine yalnızca panel portundan ulaşılıyor.
+- Güvenlik: giriş sınırı, oturum yetkisi ve şifre sıfırlama düzeltmeleri; Go 1.27.5.
+- Performans grafiklerinde "Son 30 gün"; uzun aralıklar tarayıcıyı kilitlemiyor.
+
+### Güncellemeden önce
+- **Yedek al.** Migration `000011` ve `000012` açılışta kendiliğinden uygulanır. 2.3.0'a yalnızca sürüm numarasını
+  değiştirerek dönülemez: yedek ya da `.down.sql` gerekir (`docs/DISTRIBUTION.md` §8.3).
+- **Yeni `docker-compose.yml`'i al** (kurulum paketi ya da `git checkout server/v2.4.0`): port ayrımı ve container
+  kısıtlamaları onunla gelir. Eskisiyle server açılır, bu ikisi devreye girmez.
+- **`.env`'e bak:** `API_PROXY_URL=https://server:8443` varsa sil, yoksa yeni compose ile panel API'ye ulaşamaz.
+  2.0.0'da panele taşınan eski adları da sil (liste: `docs/DEPLOYMENT.md` §2).
+- Panel API'lerini 8443'ten kullanan betikler panel adresini kullanmalı.
+- Pull sunucularında `/` ile başlamayan endpoint artık sorgulanmaz: sunucuyu doğru endpoint'le yeniden ekle.
+- Slack kullanılacaksa server `hooks.slack.com` adresine 443 üzerinden erişebilmeli.
+
 ### Eklendi
 - Hesap başına başarısız giriş sınırı: aynı e-postaya farklı adreslerden yapılan denemeler de yavaşlatılır (30 denemeden
   sonra 30 saniyede bir). Hesaba son 30 günde girilmiş ağlar etkilenmez. Panel: Sistem Araçları → Cache Durumu'nda görünür.
