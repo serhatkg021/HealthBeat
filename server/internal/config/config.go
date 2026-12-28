@@ -78,26 +78,10 @@ type Config struct {
 	// AgentPackagesDir (AGENT_PACKAGES_DIR), panelden yüklenen agent paketlerinin dizinidir (bkz. internal/agentpkg).
 	// Boş = paket yükleme ve indirme kapalı (bare-metal varsayılanı; Docker Compose açar).
 	AgentPackagesDir string
-
-	// Obsolete, artık okunmayan (panele taşınan) ama ortamda hâlâ dolu olan değişkenlerin adlarıdır; server bunları
-	// açılışta uyarı olarak loglar.
-	Obsolete []string
 }
 
 // maxDBMaxConns, DB_MAX_CONNS'ın üst sınırıdır; PostgreSQL'in varsayılan max_connections'ı 100'dür.
 const maxDBMaxConns = 1000
-
-// ObsoleteVars, 2.0.0'da env'den kaldırılıp panele taşınan değişkenlerdir (app_settings; SMTP ise e-posta kanalı,
-// notification_channels).
-var ObsoleteVars = []string{
-	"LATEST_AGENT_VERSION", "MIN_SUPPORTED_AGENT_VERSION",
-	"METRICS_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "RESOLVED_ALERT_RETENTION_DAYS",
-	"ACCESS_TOKEN_TTL", "REFRESH_TOKEN_TTL",
-	"RATE_LIMIT_AUTH_FAILURES_PER_MINUTE", "RATE_LIMIT_INGEST_PER_MINUTE",
-	"PANEL_BASE_URL",
-	"LOG_LEVEL", "LOG_ERROR_BODY_BYTES", "LOG_FILE_MAX_AGE_DAYS", "LOG_FILE_MAX_TOTAL_MB",
-	"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM",
-}
 
 func Load() (*Config, error) {
 	loadDotEnv(".env")
@@ -189,11 +173,6 @@ func Load() (*Config, error) {
 	}
 	cfg.LogFile = strings.TrimSpace(os.Getenv("LOG_FILE"))
 	cfg.AgentPackagesDir = strings.TrimSpace(os.Getenv("AGENT_PACKAGES_DIR"))
-	for _, key := range ObsoleteVars {
-		if strings.TrimSpace(os.Getenv(key)) != "" { // compose boş geçirir: yalnızca dolu olanlar uyarılır
-			cfg.Obsolete = append(cfg.Obsolete, key)
-		}
-	}
 
 	return cfg, nil
 }

@@ -4,7 +4,9 @@ Bu dosya kısa tutulur: **şu anki durum, nasıl çalıştırılır, bilinen sı
 `docs/MIMARI.md`'de, veritabanı `docs/VERITABANI.md`'de, geçmiş değişiklikler `agent/CHANGELOG.md` ve `server/CHANGELOG.md`'dedir.
 Anlamlı bir iş bitince bu dosya güncellenir.
 
-**Son güncelleme:** 2026-12-27 — **Slack bildirimleri** (server ve panel): Slack kanalları hedef olarak ekleniyor ve
+**Son güncelleme:** 2026-12-28 — **Eski ortam değişkenleri temizlendi** (server, compose): 2.0.0'da panele taşınan 19
+değişken `docker-compose.yml`'den, dolu kalanlar için yazılan açılış uyarısı server'dan kaldırıldı. Migration yok.
+Önceki: 2026-12-27 — **Slack bildirimleri** (server ve panel): Slack kanalları hedef olarak ekleniyor ve
 bildirim kurallarında alıcı oluyor; kuyrukta ayrı işçiyle gidiyor. Migration `000012`. healthbeat-dev'de sahte alıcıyla (404,
 429, kapalı hedef) ve gerçek bir Slack kanalıyla denendi. Mattermost ve Rocket.Chat ile denenmedi.
 Önceki: 2026-12-27 — **Eşikler kapatılabiliyor** (server ve panel): organizasyonda ya da sunucuda

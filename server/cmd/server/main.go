@@ -58,9 +58,6 @@ func main() {
 	if logFile != nil {
 		defer logFile.Close()
 	}
-	for _, key := range cfg.Obsolete {
-		slog.Warn(key + " is no longer read; manage it from the panel (Settings)")
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
