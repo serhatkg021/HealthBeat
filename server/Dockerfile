@@ -13,7 +13,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/healthbeat-server ./cmd/server
 
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 # ca-certificates: SMTP sunucusunun TLS sertifikasını doğrulamak için.
 # /var/log/healthbeat (LOG_FILE) ve /var/lib/healthbeat/agent-packages (AGENT_PACKAGES_DIR): yeni bir named volume ilk
 # bağlanışta dizinin sahipliğini alır; böylece 10001 olarak çalışan server içine yazabilir.
